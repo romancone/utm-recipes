@@ -1,0 +1,24 @@
+name: check
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  catalog:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Catalog tests
+        run: sh tests/run.sh
+      - name: Released version folders are unchanged against the base branch
+        if: github.event_name == 'pull_request'
+        run: |
+          base="origin/${{ github.base_ref }}"
+          changed=$(git diff --name-status "$base"...HEAD -- recipes | awk '$1 != "A" {print $2}')
+          for f in $changed; do
+            dir=$(echo "$f" | cut -d/ -f1-4)
+            if git show "$base:frozen.lock" 2>/dev/null | grep -q "\"$dir\""; then echo "released folder changed: $f"; exit 1; fi
+          done
+          git show "$base:frozen.lock" > /tmp/base.lock 2>/dev/null || echo '{}' > /tmp/base.lock
+          python3 -c 'import json,sys; b=json.load(open("/tmp/base.lock")); h=json.load(open("frozen.lock")); bad=[k for k in b if h.get(k)!=b[k]]; print("\n".join("frozen.lock entry changed: "+k for k in bad)); sys.exit(1 if bad else 0)'

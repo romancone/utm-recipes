@@ -1,0 +1,34 @@
+{
+  "apps": {
+    "llama.cpp": {
+      "display_name": "llama.cpp",
+      "guests": {
+        "macos-27": {
+          "recommended": "v1.1.1-r5",
+          "legacy": [
+            "v1.1.1-r2",
+            "v1.1.1-r4"
+          ],
+          "withdrawn": {
+            "v1.1.1-r1": "every copy has the same documented initial password, and the build exported the package without confirming the seal; use v1.1.1-r2"
+          },
+          "unverified": [
+            "v1.1.1-r3"
+          ]
+        },
+        "ubuntu-26.04": {
+          "recommended": "v1.1.1-r4",
+          "legacy": [
+            "v1.1.1-r2"
+          ],
+          "withdrawn": {
+            "v1.1.1-r1": "the build exported the package without confirming that the seal ran and the guest shut down; use v1.1.1-r2"
+          },
+          "unverified": [
+            "v1.1.1-r3"
+          ]
+        }
+      }
+    }
+  }
+}

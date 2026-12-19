@@ -1,0 +1,8 @@
+schema_version: 1
+id: vllm
+use_cases: [text-generation]
+guest: "ubuntu-26.04"
+arch: arm64
+compute: vulkan
+release: "v0.0.1"
+revision: 1

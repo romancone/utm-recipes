@@ -1,0 +1,11 @@
+#cloud-config
+# Build-time access only. seal.sh removes the key, the host keys and cloud-init's state before the image is exported.
+ssh_pwauth: false
+users:
+  - name: llama
+    gecos: llama.cpp guest user
+    sudo: ALL=(ALL) NOPASSWD:ALL
+    shell: /bin/bash
+    lock_passwd: true
+    ssh_authorized_keys:
+      - @ADMIN_PUBLIC_KEY@

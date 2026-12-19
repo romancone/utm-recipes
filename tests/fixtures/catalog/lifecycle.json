@@ -1,0 +1,7 @@
+{
+  "apps": {
+    "comfyui": {"display_name": "ComfyUI", "guests": {"macos-27": {"recommended": "v0.0.1-r1", "legacy": [], "withdrawn": {}}}},
+    "pytorch": {"display_name": "PyTorch", "guests": {"ubuntu-26.04": {"recommended": "v0.0.1-r1", "legacy": [], "withdrawn": {}}}},
+    "vllm": {"display_name": "vLLM", "guests": {"ubuntu-26.04": {"recommended": "v0.0.1-r1", "legacy": [], "withdrawn": {}}}}
+  }
+}

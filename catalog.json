@@ -1,0 +1,147 @@
+{
+  "recipes": [
+    {
+      "display_name": "llama.cpp",
+      "guests": [
+        {
+          "arch": "arm64",
+          "compute": "metal",
+          "guest": "macos-27",
+          "latest": "v1.1.1-r5",
+          "recommended": "v1.1.1-r5",
+          "versions": [
+            {
+              "artifact": "llama.cpp-macos-27-v1.1.1-r1.utm",
+              "inputs_sha256": "c7f8f2e378d73312ea4426a1bacb4b8a9baa078a2233e2e3f52d3aabc3f7a608",
+              "path": "recipes/llama.cpp/macos-27/v1.1.1-r1",
+              "release": "v1.1.1",
+              "revision": 1,
+              "status": "withdrawn",
+              "use_cases": [
+                "text-generation"
+              ],
+              "version": "v1.1.1-r1",
+              "withdrawn_reason": "every copy has the same documented initial password, and the build exported the package without confirming the seal; use v1.1.1-r2"
+            },
+            {
+              "artifact": "llama.cpp-macos-27-v1.1.1-r2.utm",
+              "inputs_sha256": "1f31f075ec983b62bf96c7fe48aa0b0a5bc23d5fcda48023c642972c7a277810",
+              "path": "recipes/llama.cpp/macos-27/v1.1.1-r2",
+              "release": "v1.1.1",
+              "revision": 2,
+              "status": "legacy",
+              "use_cases": [
+                "text-generation"
+              ],
+              "version": "v1.1.1-r2"
+            },
+            {
+              "artifact": "llama.cpp-macos-27-v1.1.1-r3.utm",
+              "inputs_sha256": "02e8ffbec20cea3db9d4918c24b7b6c9a9e39d0d838f50b30d2fc1e771f8fa2c",
+              "path": "recipes/llama.cpp/macos-27/v1.1.1-r3",
+              "release": "v1.1.1",
+              "revision": 3,
+              "status": "unverified",
+              "use_cases": [
+                "text-generation"
+              ],
+              "version": "v1.1.1-r3"
+            },
+            {
+              "artifact": "llama.cpp-macos-27-v1.1.1-r4.utm",
+              "inputs_sha256": "a0d3d0e89f5273620a88637e6f55a1c41365c9f4f92257aeaa14a1c1f8bed67d",
+              "path": "recipes/llama.cpp/macos-27/v1.1.1-r4",
+              "release": "v1.1.1",
+              "revision": 4,
+              "status": "legacy",
+              "use_cases": [
+                "text-generation"
+              ],
+              "version": "v1.1.1-r4"
+            },
+            {
+              "artifact": "llama.cpp-macos-27-v1.1.1-r5.utm",
+              "inputs_sha256": "cc6a4725b03e3271168f98941af29cce89e5e9d46b519b785ad0698980fb208c",
+              "path": "recipes/llama.cpp/macos-27/v1.1.1-r5",
+              "release": "v1.1.1",
+              "revision": 5,
+              "status": "active",
+              "use_cases": [
+                "text-generation"
+              ],
+              "version": "v1.1.1-r5"
+            }
+          ]
+        },
+        {
+          "arch": "arm64",
+          "compute": "vulkan",
+          "guest": "ubuntu-26.04",
+          "latest": "v1.1.1-r4",
+          "recommended": "v1.1.1-r4",
+          "versions": [
+            {
+              "artifact": "llama.cpp-ubuntu-26.04-v1.1.1-r1.utm",
+              "inputs_sha256": "652ff9b7f2c2530587bbbc3d164f05c244ac4a4508165397d84c98300693b166",
+              "path": "recipes/llama.cpp/ubuntu-26.04/v1.1.1-r1",
+              "release": "v1.1.1",
+              "revision": 1,
+              "status": "withdrawn",
+              "use_cases": [
+                "text-generation"
+              ],
+              "version": "v1.1.1-r1",
+              "withdrawn_reason": "the build exported the package without confirming that the seal ran and the guest shut down; use v1.1.1-r2"
+            },
+            {
+              "artifact": "llama.cpp-ubuntu-26.04-v1.1.1-r2.utm",
+              "inputs_sha256": "836f4f9f1175c9151b44b66693b09939ed532dc014a2937542036590d3f31f1b",
+              "path": "recipes/llama.cpp/ubuntu-26.04/v1.1.1-r2",
+              "release": "v1.1.1",
+              "revision": 2,
+              "status": "legacy",
+              "use_cases": [
+                "text-generation"
+              ],
+              "version": "v1.1.1-r2"
+            },
+            {
+              "artifact": "llama.cpp-ubuntu-26.04-v1.1.1-r3.utm",
+              "inputs_sha256": "3e4bbf07339f7d64e766201a55bc2a2042b833ec8eefa50f7ff802d54478d1e6",
+              "path": "recipes/llama.cpp/ubuntu-26.04/v1.1.1-r3",
+              "release": "v1.1.1",
+              "revision": 3,
+              "status": "unverified",
+              "use_cases": [
+                "text-generation"
+              ],
+              "version": "v1.1.1-r3"
+            },
+            {
+              "artifact": "llama.cpp-ubuntu-26.04-v1.1.1-r4.utm",
+              "inputs_sha256": "8d8abfabf863e41ae1692cea23a6657f53d1729cde520ab0e73126c2f334ed03",
+              "path": "recipes/llama.cpp/ubuntu-26.04/v1.1.1-r4",
+              "release": "v1.1.1",
+              "revision": 4,
+              "status": "active",
+              "use_cases": [
+                "text-generation"
+              ],
+              "version": "v1.1.1-r4"
+            }
+          ]
+        }
+      ],
+      "id": "llama.cpp",
+      "use_cases": [
+        "text-generation"
+      ]
+    }
+  ],
+  "schema_version": 1,
+  "use_cases": {
+    "text-generation": [
+      "llama.cpp"
+    ]
+  }
+}

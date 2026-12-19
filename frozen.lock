@@ -1,0 +1,87 @@
+{
+  "recipes/llama.cpp/macos-27/v1.1.1-r1": {
+    "build.sh": "6b151cfbff68586c0c7546d0543238d88e5e428bbf4903054201c86e87322fde",
+    "finalize.applescript": "c4db3b27b2d6e1327de941ba63211a574634c3bffb8f232b1cafd46a9c874ac8",
+    "first-start.applescript": "ef63ae7bfc37f81175b498d176992431288c9665442021fe1deccad199b9b4c0",
+    "install.applescript": "42d460fbcb88119168106ff6f0654535517ee6bc7beab8af1070001c1193862f",
+    "mk-vm.applescript": "4ebc8f6f0245174179ccfb1a9dacc817dcc8c96aacd6b3ae032e4b5bf2bb601d",
+    "recipe.yaml": "03cfb1866500e3f994a3e0213883bb7034584d751fd562ab11bc2da4d1b0a000",
+    "seal.sh": "fee8f2f4b10c467db32ee7adfe6bdcd8f22a27b67f979ce9a17bbd62e8511403",
+    "setup.sh": "a7f6672ca21624b3d2161af9b9114786ae627db4e6d734d6870df2a729c60023",
+    "verify.sh": "684f8f6ef362e61e5ad3505d4e8eedc2fa9c44a28fbb1229f9f77a8c5ae41e45"
+  },
+  "recipes/llama.cpp/macos-27/v1.1.1-r2": {
+    "build.sh": "3184f0a8f6b0a0c96679af270a8af73eb037cf5d8b11c69f83ac90dcafa8de74",
+    "finalize.applescript": "c4db3b27b2d6e1327de941ba63211a574634c3bffb8f232b1cafd46a9c874ac8",
+    "first-start.applescript": "ef63ae7bfc37f81175b498d176992431288c9665442021fe1deccad199b9b4c0",
+    "install.applescript": "42d460fbcb88119168106ff6f0654535517ee6bc7beab8af1070001c1193862f",
+    "mk-vm.applescript": "4ebc8f6f0245174179ccfb1a9dacc817dcc8c96aacd6b3ae032e4b5bf2bb601d",
+    "recipe.yaml": "d81cf94803c9ee658a29a295baa5c1e372279e11e03cb926a6075abcbfb4f3c8",
+    "seal.sh": "547ef3e5c37bb5e03bbb46a41b0c3996a2a1acff69d6cd7fd03886673fa8c14a",
+    "setup.sh": "41b147da3a43d72a52de37d908d9318bd94e0e1be024d62c0c01859d7e9a472d",
+    "verify.sh": "684f8f6ef362e61e5ad3505d4e8eedc2fa9c44a28fbb1229f9f77a8c5ae41e45"
+  },
+  "recipes/llama.cpp/macos-27/v1.1.1-r4": {
+    "build.sh": "4d1e23f52d17f9d7188b8098036b68620b2e0bab832e2a79f9da8c383d2d48d1",
+    "finalize.applescript": "c4db3b27b2d6e1327de941ba63211a574634c3bffb8f232b1cafd46a9c874ac8",
+    "first-start.applescript": "ef63ae7bfc37f81175b498d176992431288c9665442021fe1deccad199b9b4c0",
+    "install.applescript": "42d460fbcb88119168106ff6f0654535517ee6bc7beab8af1070001c1193862f",
+    "mk-vm.applescript": "4ebc8f6f0245174179ccfb1a9dacc817dcc8c96aacd6b3ae032e4b5bf2bb601d",
+    "recipe.yaml": "2b9082a0115a52aa4f22160e1097fab79ccca8c71890603287e6fe3a2fb25f09",
+    "seal.sh": "fb5873685dcdf56bdb45157d2d27bc7493a7d6415e819a87253a7433238bb59d",
+    "setup.sh": "86de141c3c9f2155b158ce6e50e2740c744f91d5f2345ca978cc616733175db2",
+    "token.sh": "9af686f1d10f7e93514c88b516e497c91f398e91a79fe96c79b98492b05642e1",
+    "verify.sh": "684f8f6ef362e61e5ad3505d4e8eedc2fa9c44a28fbb1229f9f77a8c5ae41e45"
+  },
+  "recipes/llama.cpp/macos-27/v1.1.1-r5": {
+    "build.sh": "a5bdb9be5bb6cace63257d7ea91dd6ddb1b222c15483f2369ff0873b4f5c98d1",
+    "finalize.applescript": "c4db3b27b2d6e1327de941ba63211a574634c3bffb8f232b1cafd46a9c874ac8",
+    "first-start.applescript": "ef63ae7bfc37f81175b498d176992431288c9665442021fe1deccad199b9b4c0",
+    "install.applescript": "42d460fbcb88119168106ff6f0654535517ee6bc7beab8af1070001c1193862f",
+    "mk-vm.applescript": "5ce50dd6163b5ce085ac8c336899ba4e891008000d2ef77afb9367c857dc8cda",
+    "recipe.yaml": "05c74eb86cf4d523e82c603bd5bf7b731630a0cafdb235801e337d407df3ffd3",
+    "seal.sh": "fb5873685dcdf56bdb45157d2d27bc7493a7d6415e819a87253a7433238bb59d",
+    "setup.sh": "781c9e45c0bbb3254bb4c03e2628cb9afdc3526a8109c0cadd8adcaf9d85bdf9",
+    "token.sh": "9af686f1d10f7e93514c88b516e497c91f398e91a79fe96c79b98492b05642e1",
+    "verify.sh": "684f8f6ef362e61e5ad3505d4e8eedc2fa9c44a28fbb1229f9f77a8c5ae41e45"
+  },
+  "recipes/llama.cpp/ubuntu-26.04/v1.1.1-r1": {
+    "build.sh": "dee17613acbca51357b7dbd2f0739af91124e96a0a94691af0fe4000ac15185f",
+    "finalize.applescript": "a93ab736c16836716ae72a8d4df55581f5e81e6ed8614f61d13b74ddc2a1b86f",
+    "meta-data": "7caa1b74ddaad46ab4954e52f18c5ce3f8a466003648badb034d6409e9f2ac3a",
+    "mk-vm.applescript": "e0470051b5e1db59c196f0739153215c9153865ffa45d5055ae094c909c5b203",
+    "network-config": "908d7a5e9f64d83435c9a06551469487afb05570b910bd7790aef37e4d424a74",
+    "recipe.yaml": "a36cf88ef3e9558767fd848aa20d731213b5fe249118eaa54099f78b13c33b4f",
+    "scan-disk.py": "d739b736d32e38f01230222b094c57b2786146404f85572afa370686758220a5",
+    "seal.sh": "f47bb690334188718703d14a0bae4b0131cd3369d65440f186e57e0f34268ff4",
+    "setup.sh": "e9aed59b5b7f2066ef4c533b4f2978245e995dd299e6c491f81c71ba08f4ce25",
+    "user-data.tmpl": "851fc977423fd9abd686a2b9b4a8d7edc29bad680898ee0c52729f3f1bec0af9",
+    "verify.sh": "86b6a63750e67ddba808072b7e943a58e60093f613c5461d91f0910f22cf31e1"
+  },
+  "recipes/llama.cpp/ubuntu-26.04/v1.1.1-r2": {
+    "build.sh": "c7d199056790e561a51b9c8e5a18c20f9a7d01719fa20359407092dcbcda1099",
+    "finalize.applescript": "a93ab736c16836716ae72a8d4df55581f5e81e6ed8614f61d13b74ddc2a1b86f",
+    "meta-data": "2e215aeebf59f2f072f88770d531c214ab73622676f342e7641efafd61e306de",
+    "mk-vm.applescript": "e0470051b5e1db59c196f0739153215c9153865ffa45d5055ae094c909c5b203",
+    "network-config": "908d7a5e9f64d83435c9a06551469487afb05570b910bd7790aef37e4d424a74",
+    "recipe.yaml": "f111089279fe89ff22ddf7b60eb26ae4c491af6465991c313670a67006009d6b",
+    "scan-disk.py": "d739b736d32e38f01230222b094c57b2786146404f85572afa370686758220a5",
+    "seal.sh": "4d0e0249c066e1d38b4564274514dd62c646ce87f2e399318758181d2d4495ee",
+    "setup.sh": "f62173ea0ff53ab83f2d058ba9bbc1689ca5946610b3c7fc7c33b7ff0896334e",
+    "user-data.tmpl": "851fc977423fd9abd686a2b9b4a8d7edc29bad680898ee0c52729f3f1bec0af9",
+    "verify.sh": "86b6a63750e67ddba808072b7e943a58e60093f613c5461d91f0910f22cf31e1"
+  },
+  "recipes/llama.cpp/ubuntu-26.04/v1.1.1-r4": {
+    "build.sh": "2c39e65299cd5527f9b9fa9863205bd498109316d9022bddeccfebed63a6c5b1",
+    "finalize.applescript": "a93ab736c16836716ae72a8d4df55581f5e81e6ed8614f61d13b74ddc2a1b86f",
+    "meta-data": "3402aef25cd49f82bc0b91993290f0b8d42cc9b111048126b6a81ff7b877089e",
+    "mk-vm.applescript": "e0470051b5e1db59c196f0739153215c9153865ffa45d5055ae094c909c5b203",
+    "network-config": "ecb5bff66d7d1583e73004460112964260e5f29dc6c65348a6c64795ed1b20ce",
+    "recipe.yaml": "016291cda13bb13cdd76017f0e89d2899925efdcd616dc166914857b4dc4d25c",
+    "scan-disk.py": "d739b736d32e38f01230222b094c57b2786146404f85572afa370686758220a5",
+    "seal.sh": "342acad4e20a26b74143293fafa172aed6b41ae84980b94d0fdee8d630eae009",
+    "setup.sh": "eadc7836a82f5301bd112cb41e43035570be2b25d490df07c0a1e5d13d96e374",
+    "user-data.tmpl": "851fc977423fd9abd686a2b9b4a8d7edc29bad680898ee0c52729f3f1bec0af9",
+    "verify.sh": "86b6a63750e67ddba808072b7e943a58e60093f613c5461d91f0910f22cf31e1"
+  }
+}

@@ -1,0 +1,8 @@
+schema_version: 1
+id: comfyui
+use_cases: [image-video-generation]
+guest: "macos-27"
+arch: arm64
+compute: metal
+release: "v0.0.1"
+revision: 1
