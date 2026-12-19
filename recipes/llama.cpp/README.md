@@ -92,7 +92,7 @@ the same build VM with the corrected setup, not from one uninterrupted run.
 
 ## Use the Ubuntu image
 
-1. Copy the package (`cp -cR`), open the copy in UTM and press Play. The VM window shows a text console that logs in as `llama` by itself.
+1. Make a disposable copy of the sealed package, give yourself write permission on the copy only (see [Copy a sealed package](#copy-a-sealed-package)), open the copy in UTM and press Play. The VM window shows a text console that logs in as `llama` by itself.
 2. The account's password is locked and `sudo` asks for none. Nothing can log in over the network: SSH is off and has no keys.
 3. Add a model: download it in the guest as `/srv/llama/models/<name>.gguf.part`, then rename it to `<name>.gguf`. `llama-server` starts by itself.
 4. Run `llama-verify`.
@@ -102,7 +102,7 @@ Settings are yours: an optional `/etc/llama.cpp/server.env` with `LLAMA_MODEL` a
 
 ## Use the macOS image
 
-1. Copy the package (`cp -cR`; this is a second macOS copy on the Mac), open the copy in UTM and press Play. The desktop logs in as `llama` by itself and a Terminal window shows the first steps.
+1. Make a disposable copy of the sealed package and give yourself write permission on the copy only (see [Copy a sealed package](#copy-a-sealed-package); this is a second macOS copy on the Mac), open the copy in UTM and press Play. The desktop logs in as `llama` by itself and a Terminal window shows the first steps.
 2. Nothing needs a password: `sudo` asks for none. The account's own password is unknown to everyone. Set yours with `sudo passwd llama`; macOS then needs automatic login switched on again in System Settings → Users & Groups, and makes a new login keychain.
    Network: Remote Login is off and accepts keys only when switched on. `llama-server` answers on the guest's loopback address only. AirPlay Receiver is switched off.
 3. Add a model: put a `.gguf` file into `~/Models` (download as `.part`, then rename). `llama-server` starts by itself.
@@ -118,6 +118,20 @@ defaults write com.apple.gpusw.ParavirtualizedGraphics ForceUnrestrictedDeviceFe
 
 It is a setting of the Mac, not of the image. Without it the image still uses Metal. With it, `llama-server` loads the [Cua Metal capability shim](https://github.com/trycua/cua/tree/043f13c29d1dd501f59e678696ab408d76ecd3e3/libs/lume/metal-capability-shim) into its own process.
 
+## Copy a sealed package
+
+A build leaves the package read-only, and it must stay that way: its SHA-256 identity is recorded beside it, and every VM you run is a copy. `cp -cR` makes that copy instantly on APFS, but it also copies the read-only permissions. UTM cannot start a VM it cannot write to, and `access-seed.sh attach` refuses a read-only package. So restore the owner's write permission on the copy, and only on the copy:
+
+```sh
+SEALED="$HOME/utm-images/llama.cpp-ubuntu-26.04-v1.1.1-r4.utm"
+COPY="$HOME/utm-vms/demo.utm"
+mkdir -p "$(dirname "$COPY")"
+cp -cR "$SEALED" "$COPY"
+chmod -R u+w "$COPY"
+```
+
+Use the macOS package name for a macOS guest. Never run `chmod` on the sealed package itself, and never attach a seed to it or start it. To check that the sealed package is still what was built: `sh tools/manifest.sh digest "$SEALED"` must print the digest in its build record.
+
 ## Access
 
 [utm-cli](https://github.com/romancone/utm-cli) does everything in this section for you: it makes the key and the
@@ -130,17 +144,19 @@ The images hold no credential, so access is something you bring.
 - **Over SSH, with an access seed.** A seed is a small read-only disk image that carries your SSH public key. Make one on the Mac and attach it to *your copy* of the package before you start it:
 
   ```sh
-  ssh-keygen -t ed25519 -f ~/.ssh/my-vm-key            # your own key; skip if you have one
-  sh tools/access-seed.sh ~/.ssh/my-vm-key.pub seed.iso
-  sh tools/access-seed.sh attach seed.iso <your copy>.utm   # quit UTM first
+  ssh-keygen -t ed25519 -f "$HOME/.ssh/my-vm-key"
+  sh tools/access-seed.sh "$HOME/.ssh/my-vm-key.pub" seed.iso
+  sh tools/access-seed.sh attach seed.iso "$COPY"
   ```
+
+  `$COPY` is the writable copy from [Copy a sealed package](#copy-a-sealed-package). Skip the first command if you already have a key. Quit UTM before `attach`, or UTM keeps the configuration it has in memory.
 
   At the next start the guest installs the key for the user `llama` and switches SSH on, keys only; password login stays refused. The guest makes its own SSH host keys at its first start, so check the host key fingerprint in the VM window (`ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub`) when you connect for the first time.
   - Ubuntu: add a port forward to guest port 22 in the VM's network settings, on `127.0.0.1` only.
   - macOS: the guest is on the Mac's private NAT network; its address is shown by `ipconfig getifaddr en0` in the guest.
 - A seed is read at every start. Without one the guest changes nothing. Every copy started with a different seed accepts only that seed's keys. The seed is not part of the image and the image never contains it.
 
-`attach` copies the seed into your copy of the package and writes one drive into the VM's configuration: read-only, with a fixed identifier. `detach` removes it. A sealed (read-only) package is refused; attach to a copy.
+`attach` copies the seed into your copy of the package and writes one drive into the VM's configuration: read-only, with a fixed identifier. `detach` removes it. A read-only package is refused: that is the sealed package, or a copy whose write permission was not restored yet.
 
 Which disk a guest accepts as a seed:
 
@@ -209,7 +225,7 @@ The work folder holds a temporary key during the build and is cleared of it at t
 
 Manual steps: allow the terminal to control UTM when macOS asks, once. Nothing else is typed or clicked; the macOS account, automatic login and the first start are set up by UTM from the script.
 
-After a rebuild, check a copy of the package, never the package: copy it (`cp -cR`), attach an access seed or open the copy's window, start it, add the test model and run `llama-verify`.
+After a rebuild, check a copy of the package, never the package: make a writable copy as in [Copy a sealed package](#copy-a-sealed-package), attach an access seed or open the copy's window, start it, add the test model and run `llama-verify`.
 
 Test model used for the checks: [Qwen2.5-0.5B-Instruct Q4_K_M](https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/9217f5db79a29953eb74d5343926648285ec7e67/qwen2.5-0.5b-instruct-q4_k_m.gguf), 491400032 bytes, SHA-256 `74a4da8c9fdbcd15bd1f6d01d621410d31c6fc00986f5eb687824e7b93d7a9db`.
 

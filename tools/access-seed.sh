@@ -35,7 +35,7 @@ P
 }
 package() { # <copy.utm>: checks that it is a package that may be changed
   [ -f "$1/config.plist" ] || { echo "no UTM package at $1"; exit 1; }
-  [ -w "$1/config.plist" ] && [ -w "$1/Data" ] || { echo "refused: $1 is read-only. A sealed package is never changed: copy it (cp -cR) and attach the seed to the copy"; exit 1; }
+  [ -w "$1/config.plist" ] && [ -w "$1/Data" ] || { echo "refused: $1 is read-only. A sealed package is never changed: copy it (cp -cR), give yourself write permission on the copy only (chmod -R u+w <copy>) and attach the seed to the copy"; exit 1; }
 }
 case "${1:-}" in
 attach)

@@ -42,15 +42,27 @@ The same list for programs is [`catalog.json`](catalog.json), generated from the
 
 ```sh
 git clone https://github.com/romancone/utm-recipes.git
-export UTM_RECIPES=$PWD/utm-recipes
-utm-cli doctor                                            # what this Mac has and lacks
-utm-cli recipe list                                       # this catalog, with each version's status
-utm-cli image build llama.cpp --guest ubuntu-26.04        # builds the recommended version and registers the image
+export UTM_RECIPES="$PWD/utm-recipes"
+MODEL="$HOME/Downloads/model.gguf"
+utm-cli doctor
+utm-cli recipe list
+utm-cli image build llama.cpp --guest ubuntu-26.04
 utm-cli instance create demo --image llama.cpp-ubuntu-26.04-v1.1.1-r4
 utm-cli instance start demo
-utm-cli model add demo ~/Downloads/your-model.gguf
-utm-cli verify demo                                       # answer, GPU device, layers on the GPU
+utm-cli model add demo "$MODEL"
+utm-cli verify demo
 ```
+
+Set `MODEL` to a GGUF model file of your own. The commands can be pasted into zsh as they are:
+
+| Command | What it does |
+| --- | --- |
+| `utm-cli doctor` | says what this Mac has and lacks |
+| `utm-cli recipe list` | lists this catalog with each version's status |
+| `utm-cli image build` | builds the recommended version and registers the sealed image |
+| `utm-cli instance create`, `start` | makes a writable copy of the image, starts it and waits until the guest is ready |
+| `utm-cli model add` | copies your model into the guest and checks its digest there |
+| `utm-cli verify` | one real completion: the answer, the GPU device and the layers on the GPU |
 
 Installing `utm-cli`, remote access and the guest desktop are described in [its README](https://github.com/romancone/utm-cli#readme) and [owner guide](https://github.com/romancone/utm-cli/blob/main/docs/owner-guide.md). Its [architecture diagram](https://github.com/romancone/utm-cli/blob/main/docs/architecture.svg) shows how an image from this catalog is reached from another computer.
 
@@ -61,16 +73,28 @@ Installing `utm-cli`, remote access and the guest desktop are described in [its 
 Each version folder has a `build.sh` that runs on the Mac and produces the package and, beside it, a build record with the package's SHA-256 identity:
 
 ```sh
-sh recipes/llama.cpp/ubuntu-26.04/v1.1.1-r4/build.sh ~/utm-build/ubuntu ~/utm-images
-sh tools/manifest.sh digest ~/utm-images/llama.cpp-ubuntu-26.04-v1.1.1-r4.utm      # must equal the build record
+sh recipes/llama.cpp/ubuntu-26.04/v1.1.1-r4/build.sh "$HOME/utm-build/ubuntu" "$HOME/utm-images"
+sh tools/manifest.sh digest "$HOME/utm-images/llama.cpp-ubuntu-26.04-v1.1.1-r4.utm"
 ```
+
+The second command prints the package's digest; it must equal `package_digest` in the build record beside the package.
 
 The Ubuntu build takes about ten minutes and needs no interaction. The macOS build installs macOS from Apple through UTM (about half an hour) and has one step for a person: switching Screen Sharing on in the build VM's window, so that copies of the image can share their desktop later. `SCREEN_SHARING_GRANT=skip` builds without it. Details: [Rebuild](recipes/llama.cpp/README.md#rebuild).
 
 ## Open an image you built
 
-1. Make a copy of the `.utm` package (`cp -cR`) and open the copy in UTM (**File → Open**). Keep the package itself unchanged; it is read-only for that reason.
-2. Press **Play**. The guest logs in by itself and shows the first steps on screen. No password, key or model is in the image.
+1. Make a disposable copy of the sealed `.utm` package and give yourself write permission on the copy:
+
+   ```sh
+   SEALED="$HOME/utm-images/llama.cpp-ubuntu-26.04-v1.1.1-r4.utm"
+   COPY="$HOME/utm-vms/demo.utm"
+   mkdir -p "$(dirname "$COPY")"
+   cp -cR "$SEALED" "$COPY"
+   chmod -R u+w "$COPY"
+   ```
+
+   `cp -cR` keeps the sealed package's read-only permissions, and UTM cannot start a VM it cannot write to, nor can an access seed be attached to it. `chmod -R u+w` restores the owner's write permission on the copy only. Never change the sealed package: it stays read-only so that its SHA-256 identity keeps matching the build record.
+2. Open the copy in UTM (**File → Open**) and press **Play**. The guest logs in by itself and shows the first steps on screen. No password, key or model is in the image.
 3. Copy a `.gguf` model into the guest's model folder; `llama-server` starts by itself. For SSH access, attach an [access seed](recipes/llama.cpp/README.md#access) with your own public key.
 4. Run `llama-verify` in the guest. It reports guest readiness and workload readiness separately and fails if the model does not run on the GPU.
 
