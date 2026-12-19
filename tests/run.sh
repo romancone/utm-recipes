@@ -144,17 +144,17 @@ for c in utmctl qemu-img hdiutil ssh-keygen osascript curl shasum ssh-keyscan nc
 for g in ubuntu-26.04 macos-27; do b="$root/recipes/llama.cpp/$g/v1.1.1-r2/build.sh"
   run() { rc=0; ( HOME="$T/home" PATH="$M:$PATH" sh "$b" "$@" ) > "$T/out" 2>&1 || rc=$?; }
   mkdir -p "$T/home" "$T/w-full" "$T/o"; echo keep > "$T/w-full/file"; chmod 755 "$T/w-full"; : > "$M/calls"
-  run "$T/w-full" "$T/o"; is "$g: non-empty work folder is refused" "$rc" 1; is "$g: non-empty work folder keeps its permissions" "$(stat -f %Lp "$T/w-full" 2>/dev/null || stat -c %a "$T/w-full")" 755
+  run "$T/w-full" "$T/o"; is "$g: non-empty work folder is refused" "$rc" 1; is "$g: non-empty work folder keeps its permissions" "$(stat -c %a "$T/w-full" 2>/dev/null || stat -f %Lp "$T/w-full")" 755
   t "$g: non-empty work folder keeps its content" grep -q keep "$T/w-full/file"; t "$g: refused before any tool is called" test ! -s "$M/calls"
   run "$T/home" "$T/o"; is "$g: the home folder as work folder is refused" "$rc" 1
   run / "$T/o"; is "$g: / as work folder is refused" "$rc" 1
   run "" "$T/o"; is "$g: an empty work folder argument is refused" "$rc" 1
   ln -sfn "$T/o" "$T/w-link"; run "$T/w-link" "$T/o2"; is "$g: a link as work folder is refused" "$rc" 1; t "$g: link case: the output folder was not created" test ! -e "$T/o2"
   : > "$T/w-file"; run "$T/w-file" "$T/o"; is "$g: a file as work folder is refused" "$rc" 1
-  mkdir -p "$T/w-same"; run "$T/w-same" "$T/w-same"; is "$g: work and output folder the same is refused" "$rc" 1; is "$g: same-folder case: permissions unchanged" "$(stat -f %Lp "$T/w-same" 2>/dev/null || stat -c %a "$T/w-same")" 755
+  mkdir -p "$T/w-same"; run "$T/w-same" "$T/w-same"; is "$g: work and output folder the same is refused" "$rc" 1; is "$g: same-folder case: permissions unchanged" "$(stat -c %a "$T/w-same" 2>/dev/null || stat -f %Lp "$T/w-same")" 755
   mkdir -p "$T/w-in"; run "$T/w-in" "$T/w-in/out"; is "$g: output inside the work folder is refused" "$rc" 1
   mkdir -p "$T/o-has/llama.cpp-$g-v1.1.1-r2.utm"; run "$T/w-new1" "$T/o-has"; is "$g: an existing package is refused" "$rc" 1; t "$g: existing package: the work folder was not created" test ! -e "$T/w-new1"
-  rm -rf "$T/w-new" ; run "$T/w-new" "$T/o"; t "$g: a valid new work folder is created with mode 700, then the script stops at the registered VM" sh -c "[ \"\$(stat -f %Lp '$T/w-new' 2>/dev/null || stat -c %a '$T/w-new')\" = 700 ] && grep -q 'already registered' '$T/out'"
+  rm -rf "$T/w-new" ; run "$T/w-new" "$T/o"; t "$g: a valid new work folder is created with mode 700, then the script stops at the registered VM" sh -c "[ \"\$(stat -c %a '$T/w-new' 2>/dev/null || stat -f %Lp '$T/w-new')\" = 700 ] && grep -q 'already registered' '$T/out'"
   # confirm_seal, taken from the script as it is
   sed -n '/^confirm_seal() {/,/^}/p' "$b" > "$T/cs.sh"; t "$g: confirm_seal is defined once" sh -c "[ \"\$(grep -c '^confirm_seal() {' '$b')\" = 1 ] && [ -s '$T/cs.sh' ]"
   cs() { rc=0; ( PATH="$M:$PATH"; NAME=x; STOP_TRIES=1; sleep() { :; }; . "$T/cs.sh"; confirm_seal "$@" ) > "$T/out" 2>&1 || rc=$?; }
