@@ -141,6 +141,6 @@ ssh -i ~/my-vm/key -p 2222 -N -L 127.0.0.1:8080:127.0.0.1:8080 ubuntu@127.0.0.1
 
 ## Good to know
 
-- **Firewall.** The image has a firewall (`/etc/nftables.conf`). The VM and its containers reach the internet, but not your Mac or your private network. From outside, only SSH reaches the VM. It is written for UTM's Emulated network, which the image uses; with another network mode, name resolution fails until you adapt it.
+- **Firewall.** The image sets up no firewall. Ubuntu's and Docker's default network rules apply, and nothing restricts what the VM and its containers can reach. From outside, only the ports you forward reach the VM. Add your own rules if you need a stricter policy.
 - **Updates.** Automatic updates are off. Run `sudo apt update && sudo apt upgrade` when you want them.
 - **More VMs.** Repeat steps 2 and 3 with a new folder, `instance-id`, key and host port.

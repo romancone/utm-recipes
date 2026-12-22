@@ -2,17 +2,17 @@
 
 Rebuild the base image on your own Mac from the published recipe. No account or key is needed.
 
-You need an Apple Silicon Mac, stock UTM 5.0.9 or later in `/Applications`, `qemu-img` (for example `brew install qemu`) and about 4 GB of free disk space. The [builder's guide](https://github.com/romancone/utm-cli/blob/9deaa09e2c82a221be0b210ec52f213fb94d3c95/docs/ubuntu-image-builder.md) describes every step and option. The first run asks to let the terminal control UTM.
+You need an Apple Silicon Mac, stock UTM 5.0.9 or later in `/Applications`, `qemu-img` (for example `brew install qemu`) and about 4 GB of free disk space. The [builder's guide](https://github.com/romancone/utm-cli/blob/e9be75be4c5c4f7bc89b12fff22c15453b3d6aac/docs/ubuntu-image-builder.md) describes every step and option. The first run asks to let the terminal control UTM.
 
 ```bash
 git clone https://github.com/romancone/utm-recipes.git
 git clone https://github.com/romancone/utm-cli.git
-git -C utm-cli checkout --detach 9deaa09e2c82a221be0b210ec52f213fb94d3c95
+git -C utm-cli checkout --detach e9be75be4c5c4f7bc89b12fff22c15453b3d6aac
 ```
 
 Then check out the recipe. The [download page](https://romancone.github.io/utm-recipes/) gives the command with the exact commit under Build yourself, for example `git -C utm-recipes checkout --detach <commit>`. It needs no release tag, so it works before a release exists. Without it you build the recipe as it is on `main`.
 
-Check the builder. The command must print `b9b6628d41687b3de37a41be527e584c14b3402e`:
+Check the builder. The command must print `518ae6afb3540c59aaadaf701e873b81873609b7`:
 
 ```bash
 git -C utm-cli rev-parse HEAD:builder
