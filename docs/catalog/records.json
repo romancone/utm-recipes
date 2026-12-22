@@ -1,0 +1,39 @@
+{
+  "bases": {
+    "ubuntu-26.04-arm64-r1": {
+      "state": "stable",
+      "status": "untested",
+      "frozen": {
+        "cloud-init.yaml": "886776e122c1944f2dd2469ae129a447b6608ad9b7d88a66a7e405352388b4e1",
+        "source": "7fd0f52ad740e2ab1b174b3019eded655ed9334a5815098eb0e8c0056b9ee950"
+      },
+      "builder": {
+        "repository": "https://github.com/romancone/utm-cli",
+        "commit": "9deaa09e2c82a221be0b210ec52f213fb94d3c95",
+        "tree": "b9b6628d41687b3de37a41be527e584c14b3402e",
+        "version": "0.3.0"
+      },
+      "artifact": null,
+      "runtime": null,
+      "evidence": null
+    }
+  },
+  "apps": {
+    "ubuntu/llama.cpp/b13499-r1": {
+      "state": "stable",
+      "frozen": {
+        ".env.example": "745d92c2cd403815f16d076f8fccc12144b2d3c2cedfab9a375741c149acca13",
+        "compose.yaml": "0718621fe215b67f619f1297877d8c43025f59230659be471295905e86eb8e1b"
+      }
+    }
+  },
+  "combinations": [],
+  "recommended": {
+    "ubuntu": {
+      "base": null,
+      "apps": {
+        "llama.cpp": null
+      }
+    }
+  }
+}

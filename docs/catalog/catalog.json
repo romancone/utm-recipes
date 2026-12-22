@@ -1,0 +1,92 @@
+{
+  "schema_version": 1,
+  "repository": "https://github.com/romancone/utm-recipes",
+  "channels": {
+    "ubuntu": {
+      "latest": null,
+      "recommended": null,
+      "apps": {
+        "ubuntu-26.04-arm64-r1": {
+          "llama.cpp": {
+            "latest": null,
+            "recommended": null
+          }
+        }
+      }
+    }
+  },
+  "bases": [
+    {
+      "id": "ubuntu-26.04-arm64-r1",
+      "os": "ubuntu",
+      "release": "26.04",
+      "arch": "arm64",
+      "revision": "r1",
+      "state": "stable",
+      "status": "untested",
+      "inputs": {
+        "source": {
+          "url": "https://cloud-images.ubuntu.com/releases/resolute/release-20261212/ubuntu-26.04-server-cloudimg-arm64.img",
+          "serial": "20261212",
+          "sha256": "7fd0f52ad740e2ab1b174b3019eded655ed9334a5815098eb0e8c0056b9ee950"
+        },
+        "cloud_init": {
+          "path": "base-image/ubuntu/26.04/r1/cloud-init.yaml",
+          "sha256": "886776e122c1944f2dd2469ae129a447b6608ad9b7d88a66a7e405352388b4e1"
+        }
+      },
+      "builder": {
+        "repository": "https://github.com/romancone/utm-cli",
+        "commit": "9deaa09e2c82a221be0b210ec52f213fb94d3c95",
+        "tree": "b9b6628d41687b3de37a41be527e584c14b3402e",
+        "version": "0.3.0",
+        "command": [
+          "builder/ubuntu/build",
+          "--source-url",
+          "https://cloud-images.ubuntu.com/releases/resolute/release-20261212/ubuntu-26.04-server-cloudimg-arm64.img",
+          "--serial",
+          "20261212",
+          "--sha256",
+          "7fd0f52ad740e2ab1b174b3019eded655ed9334a5815098eb0e8c0056b9ee950",
+          "--cloud-init",
+          "base-image/ubuntu/26.04/r1/cloud-init.yaml",
+          "--revision",
+          "r1",
+          "--output",
+          "<new folder>"
+        ]
+      },
+      "artifact": null,
+      "runtime": null,
+      "evidence": null
+    }
+  ],
+  "apps": [
+    {
+      "id": "ubuntu/llama.cpp/b13499-r1",
+      "os": "ubuntu",
+      "name": "llama.cpp",
+      "release": "b13499",
+      "revision": "r1",
+      "state": "stable",
+      "path": "apps/ubuntu/llama.cpp/b13499-r1",
+      "files": {
+        ".env.example": "745d92c2cd403815f16d076f8fccc12144b2d3c2cedfab9a375741c149acca13",
+        "compose.yaml": "0718621fe215b67f619f1297877d8c43025f59230659be471295905e86eb8e1b"
+      },
+      "images": [
+        "ghcr.io/ggml-org/llama.cpp@sha256:6a949aba52dc697ade078d4a6348eb5f15e1f396d226ab8e5d2a17c624a418e8"
+      ]
+    }
+  ],
+  "combinations": [
+    {
+      "base": "ubuntu-26.04-arm64-r1",
+      "app": "ubuntu/llama.cpp/b13499-r1",
+      "status": "untested",
+      "artifact_sha256": null,
+      "runtime": null,
+      "evidence": null
+    }
+  ]
+}
