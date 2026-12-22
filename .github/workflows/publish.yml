@@ -1,0 +1,78 @@
+name: publish
+
+# Pull requests and main: validate the recipes and build the download page on Linux, without secrets.
+# main, and a run started by hand after a release: also deploy the page to GitHub Pages.
+# Daily: deploy the page and report a newer Canonical serial as an issue, for review.
+# The VM archive is built, tested and released on a Mac, never here; docs/release.md has the procedure.
+on:
+  pull_request:
+  push:
+    branches: [main]
+  schedule:
+    - cron: '17 5 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # release tags and the commits they were built from
+          persist-credentials: false
+      - name: Offline tests
+        run: python3 catalog/test_catalog.py
+      - name: cloud-init documents
+        run: |
+          command -v cloud-init >/dev/null || { sudo apt-get update -q && sudo apt-get install -qy cloud-init; }
+          for f in base-image/ubuntu/*/*/cloud-init.yaml; do cloud-init schema --config-file "$f"; done
+      - name: Recipes and download page # one pass: validates every recipe, then writes the page
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python3 catalog/catalog.py site "$RUNNER_TEMP/site"
+      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        if: github.event_name != 'pull_request'
+        with:
+          path: ${{ runner.temp }}/site
+
+  pages:
+    if: github.event_name != 'pull_request'
+    needs: check
+    runs-on: ubuntu-26.04
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/deploy-pages@cd2ce8fcbc39b97be8ca5fce6e763baed58fa128 # v5.0.0
+        id: deploy
+
+  upstream:
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Report new Canonical serials
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          python3 catalog/catalog.py upstream > new.txt
+          while IFS= read -r line; do
+            [[ -n "$line" ]] || continue
+            title="${line%% is newer*}"
+            echo "$line" >> "$GITHUB_STEP_SUMMARY"
+            known="$(gh issue list --state all --limit 1000 --json title --jq '.[].title')"
+            grep -qxF "$title" <<< "$known" \
+              || gh issue create --title "$title" --body "$line"$'\n\nReview it as a new revision; see CONTRIBUTING.md.'
+          done < new.txt

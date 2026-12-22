@@ -1,74 +1,34 @@
 # utm-recipes
 
-Reproducible recipes for running macOS and Linux virtual machines on Apple Silicon with [UTM](https://mac.getutm.app/).
+Ready-to-run virtual machines for [UTM](https://mac.getutm.app/) on Apple Silicon, with the recipes to rebuild them. The GPU of the Mac works inside the VM through Vulkan.
 
-**Project status — catalog scaffold.** No recipe has been released yet. Development releases will contain recipes and local verification steps. Building versioned VM images is a later milestone. The catalog below describes planned coverage, not tested compatibility.
+You need an Apple Silicon Mac and stock UTM 5.0.9 or later. Nothing else from this project has to be installed.
 
-## Planned catalog
+## Ubuntu 26.04 ARM64 r1
 
-Browse by use case. Each application has one recipe and may appear in multiple groups. Each guest variant is verified independently.
+A plain Ubuntu server VM with Vulkan, Docker, Compose and SSH: 4 cores, 6 GB of memory, a disk that grows to 24 GB. It contains no user, password or key; you add your own at first boot.
 
-| Group | Candidate recipes |
+| | |
 | --- | --- |
-| AI and ML frameworks | PyTorch, Jupyter |
-| Text generation | llama.cpp, Ollama, MLX-LM |
-| Image and video generation | ComfyUI, DiffusionKit |
-| AI agents | Coding agent environments |
-| Batch data processing | Python, Spark |
-| Speech transcription | whisper.cpp, MLX Whisper |
-| Fine-tuning | MLX-LM, PyTorch |
-| Virtual computing | macOS desktop, Linux desktop |
-| GPU programming | Metal, Vulkan |
-| Graphics rendering | Blender |
-| Apple development | Xcode, iOS Simulator |
+| **Download** or **Open in UTM** | On the [download page](https://romancone.github.io/utm-recipes/), with the SHA-256 and the exact versions. It offers them only while a published release matches this recipe. |
+| **Build yourself** | [Build the image](docs/build.md) from this repository and the pinned builder. |
 
-## First recipe target
+Then follow [the walkthrough](docs/walkthrough.md): keep the imported VM as a template, clone it, add your first-boot data and connect. **Do not start the imported VM itself.**
 
-| Recipe | Guest | Compute target | Status |
+## Applications
+
+Optional, and added to a running VM.
+
+| Application | Runs on | Files | You bring |
 | --- | --- | --- | --- |
-| llama.cpp | macOS arm64 | Metal | Planned |
-| llama.cpp | Linux arm64 | Vulkan | Planned |
+| llama.cpp b13499, r1 | Ubuntu 26.04 ARM64 r1, on Vulkan | [compose.yaml, .env.example](apps/ubuntu/llama.cpp/b13499-r1) | A GGUF model |
 
-A working example should let a reader set up the guest, run a small public model, verify a local response and confirm the actual compute device. Record the tested hardware, UTM version, guest release and any manual steps.
+[Set it up](docs/walkthrough.md#5-optional-llamacpp) in the VM. What was tested, and with which versions, is in [the results](docs/results/ubuntu-26.04-arm64-r1.md).
 
-## Proposed layout
+## For contributors
 
-```text
-base/                     Guest OS preparation
-shared/                   Reusable local setup and checks
-recipes/
-  llama.cpp/
-    README.md             Prerequisites, use and verification
-    recipe.yaml           Catalog metadata
-    versions              Pinned dependencies and checksums
-    macos/                Guest-specific setup
-    linux/                Guest-specific setup
-    verify.sh             Local smoke test
-```
-
-Add directories as working examples land. Keep shared files independent of any particular deployment.
-
-## Recipe metadata
-
-The proposed `recipe.yaml` describes a recipe for catalog and build tools. UTM does not import it. Use [UTM's supported automation interfaces](https://docs.getutm.app/scripting/scripting/) for VM operations. Keep guest OS, UTM virtualization backend and application compute backend distinct.
-
-```yaml
-schema_version: 1
-name: llama.cpp
-categories: [text-generation]
-variants:
-  macos:
-    arch: arm64
-    compute: metal
-  linux:
-    arch: arm64
-    compute: vulkan
-```
-
-## Contributing
-
-Submit a focused pull request with reproducible local steps and sanitized results. Include dependency sources and checksums. Keep generated VM bundles, disk images, credentials, personal settings and deployment-specific configuration out of Git.
+[Contributing](CONTRIBUTING.md) and [releasing](docs/release.md).
 
 ## License
 
-[Apache License 2.0](LICENSE). Third-party software, operating systems and model weights retain their own licenses.
+Recipes: [Apache License 2.0](LICENSE). Ubuntu, the packages in the VM image, llama.cpp, UTM and your models have their own licenses. This project is not affiliated with Canonical or UTM.

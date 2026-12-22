@@ -1,0 +1,52 @@
+#cloud-config
+# Build-only cloud-init document of the Ubuntu 26.04 ARM64 base, revision r1.
+# Applied once, to the disposable build machine. A copy never sees this document;
+# each copy gets its own first-boot data.
+
+package_update: true
+package_upgrade: false
+packages:
+  # Containers
+  - docker.io
+  - docker-compose-v2
+  # Vulkan through virtio-gpu (Venus)
+  - mesa-vulkan-drivers
+  - libvulkan1
+  - vulkan-tools
+  # Guest services
+  - qemu-guest-agent
+  - openssh-server
+  # Common utilities
+  - ca-certificates
+  - curl
+  - jq
+  - git
+  - rsync
+  - unzip
+  - zip
+  - htop
+  - tmux
+  - less
+  - lsof
+  - pciutils
+  - bind9-dnsutils
+
+write_files:
+  # A copy takes its first-boot data from a NoCloud seed disk and from nowhere else.
+  - path: /etc/cloud/cloud.cfg.d/90-vm-base-datasource.cfg
+    permissions: "0644"
+    content: |
+      datasource_list: [NoCloud, None]
+
+  # Periodic updates are off in the base. A copy's first-boot data can turn them on.
+  - path: /etc/apt/apt.conf.d/20auto-upgrades
+    permissions: "0644"
+    content: |
+      APT::Periodic::Update-Package-Lists "0";
+      APT::Periodic::Unattended-Upgrade "0";
+
+runcmd:
+  # snapd is not used by the base and would register a device identity of its own.
+  - [sh, -c, "DEBIAN_FRONTEND=noninteractive apt-get purge -y snapd && rm -rf /var/lib/snapd /snap /var/snap /root/snap"]
+  - [systemctl, daemon-reload]
+  - [systemctl, enable, docker.service, qemu-guest-agent.service]
