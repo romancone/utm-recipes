@@ -1,48 +1,58 @@
 name: publish
 
-# Pull requests, main and tags: portable catalog checks on Linux, without secrets.
-# Daily: report a newer Canonical serial as an issue, for review.
-# Run by hand with a tag: verify the draft release of that tag against the catalog, then publish it.
-# The VM archive is built and tested on a Mac, never here; docs/release.md has the whole procedure.
+# Pull requests and main: validate the recipes and build the download page on Linux, without secrets.
+# main, and a run started by hand after a release: also deploy the page to GitHub Pages.
+# Daily: deploy the page and report a newer Canonical serial as an issue, for review.
+# The VM archive is built, tested and released on a Mac, never here; docs/release.md has the procedure.
 on:
   pull_request:
   push:
     branches: [main]
-    tags: ['ubuntu-*']
   schedule:
     - cron: '17 5 * * *'
   workflow_dispatch:
-    inputs:
-      tag:
-        description: Approved release tag, for example ubuntu-26.04-arm64-r1
-        required: true
 
 permissions:
   contents: read
 
 jobs:
   check:
-    if: github.event_name != 'schedule'
     runs-on: ubuntu-26.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ inputs.tag && format('refs/tags/{0}', inputs.tag) || '' }}
           fetch-depth: 0 # release tags and the commits they were built from
           persist-credentials: false
       - name: Offline tests
-        run: python3 docs/catalog/test_catalog.py
-      - name: Recipes and catalog.json
-        run: python3 docs/catalog/catalog.py check
+        run: python3 catalog/test_catalog.py
+      - name: Recipes
+        run: python3 catalog/catalog.py check
       - name: cloud-init documents
         run: |
           command -v cloud-init >/dev/null || { sudo apt-get update -q && sudo apt-get install -qy cloud-init; }
           for f in base-image/ubuntu/*/*/cloud-init.yaml; do cloud-init schema --config-file "$f"; done
-      - name: The tag matches the catalog
-        if: github.ref_type == 'tag' || inputs.tag
+      - name: Download page
         env:
-          TAG: ${{ inputs.tag || github.ref_name }}
-        run: python3 docs/catalog/catalog.py release --tag "$TAG"
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python3 catalog/catalog.py site "$RUNNER_TEMP/site"
+      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        if: github.event_name != 'pull_request'
+        with:
+          path: ${{ runner.temp }}/site
+
+  pages:
+    if: github.event_name != 'pull_request'
+    needs: check
+    runs-on: ubuntu-26.04
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/deploy-pages@cd2ce8fcbc39b97be8ca5fce6e763baed58fa128 # v5.0.0
+        id: deploy
 
   upstream:
     if: github.event_name == 'schedule'
@@ -59,7 +69,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
-          python3 docs/catalog/catalog.py upstream > new.txt
+          python3 catalog/catalog.py upstream > new.txt
           while IFS= read -r line; do
             [[ -n "$line" ]] || continue
             title="${line%% is newer*}"
@@ -68,30 +78,3 @@ jobs:
             grep -qxF "$title" <<< "$known" \
               || gh issue create --title "$title" --body "$line"$'\n\nReview it as a new revision; see CONTRIBUTING.md.'
           done < new.txt
-
-  release:
-    if: github.event_name == 'workflow_dispatch'
-    needs: check
-    runs-on: ubuntu-26.04
-    environment: release
-    concurrency: release
-    permissions:
-      contents: write
-    env:
-      GH_TOKEN: ${{ github.token }}
-      GH_REPO: ${{ github.repository }}
-      TAG: ${{ inputs.tag }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: refs/tags/${{ inputs.tag }}
-          fetch-depth: 0
-          persist-credentials: false
-      - name: Verify the draft's assets
-        run: |
-          [[ "$(gh release view "$TAG" --json isDraft --jq .isDraft)" == true ]] \
-            || { echo "$TAG has no draft release; a published release is never changed"; exit 1; }
-          gh release download "$TAG" --dir "$RUNNER_TEMP/assets"
-          python3 docs/catalog/catalog.py release --tag "$TAG" --dir "$RUNNER_TEMP/assets"
-      - name: Publish the draft
-        run: gh release edit "$TAG" --draft=false

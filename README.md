@@ -10,10 +10,8 @@ A plain Ubuntu server VM with Vulkan, Docker, Compose and SSH: 4 cores, 6 GB of 
 
 | | |
 | --- | --- |
-| **Download** | [ubuntu-26.04-arm64-r1-utm.zip](https://github.com/romancone/utm-recipes/releases/download/ubuntu-26.04-arm64-r1/ubuntu-26.04-arm64-r1-utm.zip) (1.1 GB) |
-| **Open in UTM** | [Open the download page](https://romancone.github.io/utm-recipes/) and press the button. UTM downloads and imports the VM. |
-| **Build yourself** | [Build the image](docs/build.md) from this repository and the pinned [builder](https://github.com/romancone/utm-cli/commit/9deaa09e2c82a221be0b210ec52f213fb94d3c95). |
-| **SHA-256** | `4768740fac0a1705cf02c6ce472f44e1d9f003c78ca47c1050c439c803ce6747` |
+| **Download** or **Open in UTM** | On the [download page](https://romancone.github.io/utm-recipes/), with the SHA-256 and the exact versions. It offers them only while a published release matches this recipe. |
+| **Build yourself** | [Build the image](docs/build.md) from this repository and the pinned builder. |
 
 Then follow [the walkthrough](docs/walkthrough.md): keep the imported VM as a template, clone it, add your first-boot data and connect. **Do not start the imported VM itself.**
 
@@ -27,10 +25,9 @@ Optional, and added to a running VM.
 
 [Set it up](docs/walkthrough.md#5-optional-llamacpp) in the VM. What was tested, and with which versions, is in [the results](docs/results/ubuntu-26.04-arm64-r1.md).
 
-## For tools and contributors
+## For contributors
 
-- [catalog.json](docs/catalog/catalog.json) lists every version with its pins and digests; [the catalog contract](docs/catalog.md) explains it.
-- [Contributing](CONTRIBUTING.md) and [releasing](docs/release.md).
+[Contributing](CONTRIBUTING.md) and [releasing](docs/release.md).
 
 ## License
 

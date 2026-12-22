@@ -5,10 +5,11 @@ Tested on 2026-12-22, before publication, with the archive that this catalog lis
 | Item | Value |
 | --- | --- |
 | Archive | `ubuntu-26.04-arm64-r1-utm.zip`, 1,105,268,329 bytes, SHA-256 `4768740fac0a1705cf02c6ce472f44e1d9f003c78ca47c1050c439c803ce6747` |
+| Manifest and bundle | `ubuntu-26.04-arm64-r1.manifest.json`, SHA-256 `a6d414362dcf44d477586202b1a0180efde00728ac67917e0d4b58715c63c8f2`; bundle tree digest `882d1acc940c2bab29ccca9462eab3934d5de7693a331377afba25173889aeae` |
 | Recipe commit | `98bf3fc32acd217170223f4bdac0a99de888498f` |
-| Builder and verifier | utm-cli `9deaa09e2c82a221be0b210ec52f213fb94d3c95`, version 0.3.0, unchanged |
-| Mac | Apple M4, 16 GB, macOS 27.3, stock UTM 5.0.9 |
-| VM | 4 cores, 6 GB, kernel 7.0.0-48-generic, Mesa 26.2.4, Docker 29.1.3, Compose 2.40.3 |
+| Builder and verifier | utm-cli `9deaa09e2c82a221be0b210ec52f213fb94d3c95`, version 0.3.0, `builder/` tree `b9b6628d41687b3de37a41be527e584c14b3402e`, unchanged |
+| Mac | Apple M4, 16 GB, macOS 27.3 (26C62), stock UTM 5.0.9 |
+| VM | 4 cores, 6 GB, kernel 7.0.0-48-generic, Mesa 26.2.4-1ubuntu1~26.04.1, Docker 29.1.3, Compose 2.40.3+ds1-0ubuntu1 |
 
 ## Base
 

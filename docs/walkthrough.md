@@ -14,17 +14,15 @@ The image contains no user, password or key. You add your own at first boot, so 
 
 Pick one way. Each ends with a stopped VM named `ubuntu-26.04-arm64-r1` in UTM. **Do not start it.** It is the template from which you make your VMs.
 
-**Download.** Take the ZIP address and SHA-256 from the [README](../README.md#ubuntu-2604-arm64-r1), then check the file before you open it:
+**Download.** Save the ZIP and `SHA256SUMS` from the [download page](https://romancone.github.io/utm-recipes/) to one folder, then check the file before you open it:
 
 ```bash
 cd ~/Downloads
-curl -fLO https://github.com/romancone/utm-recipes/releases/download/ubuntu-26.04-arm64-r1/ubuntu-26.04-arm64-r1-utm.zip
-curl -fLO https://github.com/romancone/utm-recipes/releases/download/ubuntu-26.04-arm64-r1/SHA256SUMS
 shasum -a 256 --ignore-missing -c SHA256SUMS
 unzip ubuntu-26.04-arm64-r1-utm.zip
 ```
 
-Continue only if the check prints `ubuntu-26.04-arm64-r1-utm.zip: OK` and the value in `SHA256SUMS` equals the one in the README. Double-click `ubuntu-26.04-arm64-r1.utm` to import it.
+Continue only if the check prints `ubuntu-26.04-arm64-r1-utm.zip: OK` and the value in `SHA256SUMS` equals the SHA-256 on the download page. Double-click `ubuntu-26.04-arm64-r1.utm` to import it.
 
 **Open in UTM.** Use the button on the [download page](https://romancone.github.io/utm-recipes/). UTM downloads and imports the same file by itself. It does not check the SHA-256; use Download if you want that check.
 
