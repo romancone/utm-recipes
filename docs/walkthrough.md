@@ -100,7 +100,7 @@ In the VM, put it in the model folder and fetch the recipe:
 ```bash
 sudo install -D -m 0644 your-model.gguf /srv/models/your-model.gguf && rm your-model.gguf
 mkdir -p ~/llama && cd ~/llama
-R=https://raw.githubusercontent.com/romancone/utm-recipes/ubuntu-26.04-arm64-r1/apps/ubuntu/llama.cpp/b13499-r1
+R=https://raw.githubusercontent.com/romancone/utm-recipes/main/apps/ubuntu/llama.cpp/b13499-r1
 curl -fsSL "$R/compose.yaml" -o compose.yaml
 curl -fsSL "$R/.env.example" -o .env
 ```

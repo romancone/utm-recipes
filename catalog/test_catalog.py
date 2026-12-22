@@ -132,6 +132,7 @@ class Page(Copy):
         self.assertEqual((urllib.parse.unquote(opened), "%25" in opened, "/" in opened), (ZIP, False, False))
         for address in (ZIP, ZIP.replace(f"{BASE}-utm.zip", "SHA256SUMS"), ZIP.replace("-utm.zip", ".manifest.json")):
             self.assertIn(f'href="{address}"', page)
+        self.assertIn(f"git -C utm-recipes checkout --detach {self.git('rev-parse', 'HEAD')}</code>", page)
         self.assertIn(hashlib.sha256(b"archive").hexdigest(), page)
         self.assertEqual(self.site(self.tmp / "assets")[0], page)
 
@@ -139,6 +140,7 @@ class Page(Copy):
         page, problems = self.site()
         self.assertEqual((problems, "utm://" in page, "releases/download" in page), ([], False, False))
         for text in ("Ubuntu 26.04 ARM64 r1", "serial 20261212", c.sha256(self.root / CLOUD_INIT), "docs/build.md", f"docs/results/{BASE}.md",
+                     f"git -C utm-recipes checkout --detach {self.git('rev-parse', 'HEAD')}</code>",
                      "llama.cpp b13499-r1", ", tested on this VM", "@sha256:", "No verified download"):
             self.assertIn(text, page)
 
@@ -204,6 +206,16 @@ class Upstream(Copy):
         report = c.upstream(self.repo, self.stream("20261212", "20261212.1"))
         self.assertIn("serial 20261212.1 is newer than the pinned 20261212", report[0])
         self.fails("another SHA-256", c.upstream, self.repo, self.stream("20261212", digest=hashlib.sha256(b"x").hexdigest()))
+
+    def test_two_revisions_of_one_release(self):
+        sources = self.root / "base-image/ubuntu/sources"
+        r1 = sources.read_text()
+        r2 = r1.replace("-r1=", "-r2=").replace("20261212", "20261220")
+        for order in (r1 + r2, r2 + r1):
+            sources.write_text(order)
+            self.assertEqual(c.upstream(self.repo, self.stream("20261129", "20261212", "20261215", "20261220")), [])
+            report = c.upstream(self.repo, self.stream("20261212", "20261215", "20261220", "20261225"))
+            self.assertEqual((len(report), "serial 20261225 is newer than the pinned 20261220" in report[0]), (1, True))
 
 
 if __name__ == "__main__":

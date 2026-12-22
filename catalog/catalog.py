@@ -227,7 +227,7 @@ class Repo:
             if release:
                 builder = release["builder"]
                 rows.append(("Built with", link(f"https://github.com/romancone/utm-cli/commit/{builder['commit']}", f"utm-cli builder {builder['version']}")))
-            rows += [("Build yourself", link(blob + "docs/build.md", "Build the image")),
+            rows += [("Build yourself", f'{link(blob + "docs/build.md", "Build the image")} from this exact recipe: <code>git -C utm-recipes checkout --detach {commit}</code>'),
                      ("Tested", link(blob + self.rel(results), "Results") if tested else "Not tested yet")]
             for app in apps:
                 title = f"{app['name']} {app['release']}-{app['revision']}"
@@ -278,15 +278,16 @@ def local(tag, folder):
 
 
 def upstream(repo, stream):
-    """Newer Canonical serials per release, and an error if a pinned image changed."""
+    """Canonical serials newer than the newest pin of each release, and an error if a pinned image changed."""
     newest, new = {}, []
     for key, pin in repo.sources().items():
         release = TAG.fullmatch(key)[2]
         versions = stream["products"][f"com.ubuntu.cloud:server:{release}:arm64"]["versions"]
         listed = versions.get(pin["serial"])
         need(listed is None or listed["items"]["disk1.img"]["sha256"] == pin["sha256"], f"{key}: Canonical now lists another SHA-256 for serial {pin['serial']}")
-        newest[release] = max(newest.get(release, pin["serial"]), pin["serial"], key=version_key), versions
-    for release, (pinned, versions) in sorted(newest.items()):
+        newest[release] = max(newest.get(release, pin["serial"]), pin["serial"], key=version_key)
+    for release, pinned in sorted(newest.items()):
+        versions = stream["products"][f"com.ubuntu.cloud:server:{release}:arm64"]["versions"]
         latest = max(versions, key=version_key)
         if version_key(latest) > version_key(pinned):
             item = versions[latest]["items"]["disk1.img"]

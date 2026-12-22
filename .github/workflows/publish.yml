@@ -25,13 +25,11 @@ jobs:
           persist-credentials: false
       - name: Offline tests
         run: python3 catalog/test_catalog.py
-      - name: Recipes
-        run: python3 catalog/catalog.py check
       - name: cloud-init documents
         run: |
           command -v cloud-init >/dev/null || { sudo apt-get update -q && sudo apt-get install -qy cloud-init; }
           for f in base-image/ubuntu/*/*/cloud-init.yaml; do cloud-init schema --config-file "$f"; done
-      - name: Download page
+      - name: Recipes and download page # one pass: validates every recipe, then writes the page
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: python3 catalog/catalog.py site "$RUNNER_TEMP/site"

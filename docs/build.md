@@ -6,10 +6,11 @@ You need an Apple Silicon Mac, stock UTM 5.0.9 or later in `/Applications`, `qem
 
 ```bash
 git clone https://github.com/romancone/utm-recipes.git
-git -C utm-recipes checkout --detach ubuntu-26.04-arm64-r1
 git clone https://github.com/romancone/utm-cli.git
 git -C utm-cli checkout --detach 9deaa09e2c82a221be0b210ec52f213fb94d3c95
 ```
+
+Then check out the recipe. The [download page](https://romancone.github.io/utm-recipes/) gives the command with the exact commit under Build yourself, for example `git -C utm-recipes checkout --detach <commit>`. It needs no release tag, so it works before a release exists. Without it you build the recipe as it is on `main`.
 
 Check the builder. The command must print `b9b6628d41687b3de37a41be527e584c14b3402e`:
 
