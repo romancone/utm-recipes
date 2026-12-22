@@ -3,12 +3,12 @@
   "repository": "https://github.com/romancone/utm-recipes",
   "channels": {
     "ubuntu": {
-      "latest": null,
+      "latest": "ubuntu-26.04-arm64-r1",
       "recommended": null,
       "apps": {
         "ubuntu-26.04-arm64-r1": {
           "llama.cpp": {
-            "latest": null,
+            "latest": "ubuntu/llama.cpp/b13499-r1",
             "recommended": null
           }
         }
@@ -23,7 +23,7 @@
       "arch": "arm64",
       "revision": "r1",
       "state": "stable",
-      "status": "untested",
+      "status": "tested",
       "inputs": {
         "source": {
           "url": "https://cloud-images.ubuntu.com/releases/resolute/release-20261212/ubuntu-26.04-server-cloudimg-arm64.img",
@@ -56,9 +56,30 @@
           "<new folder>"
         ]
       },
-      "artifact": null,
-      "runtime": null,
-      "evidence": null
+      "artifact": {
+        "tag": "ubuntu-26.04-arm64-r1",
+        "file": "ubuntu-26.04-arm64-r1-utm.zip",
+        "url": "https://github.com/romancone/utm-recipes/releases/download/ubuntu-26.04-arm64-r1/ubuntu-26.04-arm64-r1-utm.zip",
+        "open_in_utm": "utm://downloadVM?url=https%3A%2F%2Fgithub.com%2Fromancone%2Futm-recipes%2Freleases%2Fdownload%2Fubuntu-26.04-arm64-r1%2Fubuntu-26.04-arm64-r1-utm.zip",
+        "sha256": "4768740fac0a1705cf02c6ce472f44e1d9f003c78ca47c1050c439c803ce6747",
+        "bytes": 1105268329,
+        "bundle_tree_sha256": "882d1acc940c2bab29ccca9462eab3934d5de7693a331377afba25173889aeae",
+        "manifest": {
+          "file": "ubuntu-26.04-arm64-r1.manifest.json",
+          "sha256": "a6d414362dcf44d477586202b1a0180efde00728ac67917e0d4b58715c63c8f2"
+        }
+      },
+      "runtime": {
+        "utm": "5.0.9",
+        "macos": "27.3 (26C62)",
+        "hardware": "Apple M4, 16 GB",
+        "vulkan_device": "Virtio-GPU Venus (Apple M4)",
+        "kernel": "7.0.0-48-generic",
+        "mesa": "26.2.4-1ubuntu1~26.04.1",
+        "docker": "29.1.3",
+        "compose": "2.40.3+ds1-0ubuntu1"
+      },
+      "evidence": "docs/results/ubuntu-26.04-arm64-r1.md"
     }
   ],
   "apps": [
@@ -83,10 +104,19 @@
     {
       "base": "ubuntu-26.04-arm64-r1",
       "app": "ubuntu/llama.cpp/b13499-r1",
-      "status": "untested",
-      "artifact_sha256": null,
-      "runtime": null,
-      "evidence": null
+      "status": "tested",
+      "artifact_sha256": "4768740fac0a1705cf02c6ce472f44e1d9f003c78ca47c1050c439c803ce6747",
+      "runtime": {
+        "utm": "5.0.9",
+        "macos": "27.3 (26C62)",
+        "hardware": "Apple M4, 16 GB",
+        "vulkan_device": "Virtio-GPU Venus (Apple M4)",
+        "kernel": "7.0.0-48-generic",
+        "mesa": "26.2.4-1ubuntu1~26.04.1",
+        "docker": "29.1.3",
+        "compose": "2.40.3+ds1-0ubuntu1"
+      },
+      "evidence": "docs/results/ubuntu-26.04-arm64-r1.md"
     }
   ]
 }

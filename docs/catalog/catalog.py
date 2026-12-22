@@ -358,11 +358,11 @@ def upstream(repo, stream):
 
 def gpu(log):
     """llama.cpp must use the VM's virtual GPU, not a software Vulkan device, for every layer."""
-    device = re.search(r"using device Vulkan0 \((.*)", log)
+    device = re.search(r"using device Vulkan0 \((.*?)\)(?: \(| - |$)", log, re.M)
     need(device and "Virtio-GPU Venus" in device[1], f"llama.cpp does not use the virtual GPU: {device[1] if device else 'no Vulkan device in the log'}")
     layers = re.findall(r"offloaded (\d+)/(\d+) layers to GPU", log)
     need(layers and layers[-1][0] == layers[-1][1] != "0", f"not every layer runs on the GPU: {'/'.join(layers[-1]) if layers else 'no offload line in the log'}")
-    return f"{device[1].split(' - ')[0].strip()}, {'/'.join(layers[-1])} layers"
+    return f"{device[1]}, {'/'.join(layers[-1])} layers"
 
 
 def main():
