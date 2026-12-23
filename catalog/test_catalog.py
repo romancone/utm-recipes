@@ -54,16 +54,16 @@ class Copy(unittest.TestCase):
         self.assertIn(text, str(raised.exception))
 
     def build(self, **manifest):
-        """A release folder with small stand-in files, as the builder writes it for the committed recipe."""
+        """A release folder with a small stand-in archive and the public manifest of the committed recipe."""
         base, assets = self.repo.bases()[0], self.tmp / "assets"
         assets.mkdir()
         (assets / f"{BASE}-utm.zip").write_bytes(b"archive")
         (assets / f"{BASE}.manifest.json").write_text(json.dumps({
-            "name": BASE, "archive": {"sha256": hashlib.sha256(b"archive").hexdigest(), "bytes": 7}, "source": {**base["source"], "bytes": 1},
-            "inputs": {"cloud_init": {"sha256": base["cloud_init"]["sha256"]}, "source_repository_commit": self.git("rev-parse", "HEAD")},
-            "builder": {"commit": re.search(r"[0-9a-f]{40}", (self.root / "docs/build.md").read_text())[0], "version": "0.3.0", "uncommitted_files": 0},
+            "os": "ubuntu", "release": "26.04", "arch": "arm64", "revision": "r1", "built_utc": "2026-12-22T22:25:27Z",
+            "sha256": hashlib.sha256(b"archive").hexdigest(),
+            "recipe": {"commit": self.git("rev-parse", "HEAD"), "source_sha256": base["source"]["sha256"], "cloud_init_sha256": base["cloud_init"]["sha256"]},
+            "builder": {"commit": re.search(r"[0-9a-f]{40}", (self.root / "docs/build.md").read_text())[0]},
             **manifest}))
-        (assets / "SHA256SUMS").write_text("".join(f"{c.sha256(p)}  {p.name}\n" for p in sorted(assets.iterdir())))
         return assets
 
     def site(self, assets=None):
@@ -130,7 +130,7 @@ class Page(Copy):
         self.assertEqual(problems, [])
         opened = re.search(r'href="utm://downloadVM\?url=([^"]+)"', page)[1]
         self.assertEqual((urllib.parse.unquote(opened), "%25" in opened, "/" in opened), (ZIP, False, False))
-        for address in (ZIP, ZIP.replace(f"{BASE}-utm.zip", "SHA256SUMS"), ZIP.replace("-utm.zip", ".manifest.json")):
+        for address in (ZIP, ZIP.replace("-utm.zip", ".manifest.json")):
             self.assertIn(f'href="{address}"', page)
         self.assertIn(f"git -C utm-recipes checkout --detach {self.git('rev-parse', 'HEAD')}</code>", page)
         self.assertIn(hashlib.sha256(b"archive").hexdigest(), page)
@@ -145,10 +145,14 @@ class Page(Copy):
             self.assertIn(text, page)
 
     def test_mismatched_release(self):
-        builds = {"cloud-init document": {"inputs": {"cloud_init": {"sha256": "0" * 64}, "source_repository_commit": self.git("rev-parse", "HEAD")}},
-                  "archive SHA-256": {"archive": {"sha256": "0" * 64, "bytes": 7}}, "archive size": {"archive": {"sha256": hashlib.sha256(b"archive").hexdigest(), "bytes": 8}},
-                  "name": {"name": "ubuntu-26.04-arm64-r2"}, "builder named": {"builder": {"commit": "0" * 40, "version": "0.3.0", "uncommitted_files": 0}},
-                  "recipe commit": {"inputs": {"cloud_init": {"sha256": c.sha256(self.root / CLOUD_INIT)}, "source_repository_commit": "0" * 40}}}
+        good = json.loads((self.build() / f"{BASE}.manifest.json").read_text())
+        shutil.rmtree(self.tmp / "assets")
+        builds = {"cloud-init document": {"recipe": {**good["recipe"], "cloud_init_sha256": "0" * 64}},
+                  "source image": {"recipe": {**good["recipe"], "source_sha256": "0" * 64}},
+                  "recipe commit": {"recipe": {**good["recipe"], "commit": "0" * 40}},
+                  "archive SHA-256": {"sha256": "0" * 64}, "name": {"revision": "r2"}, "builder named": {"builder": {"commit": "0" * 40}},
+                  "public fields": {"packages": {}}, "exactly the public fields": {"builder": {"commit": "0" * 40, "version": "0.3.0"}},
+                  "the public fields;": {"sha256": 7}}
         for what, manifest in builds.items():
             page, problems = self.site(self.build(**manifest))
             self.assertIn(what, problems[0])
@@ -156,10 +160,14 @@ class Page(Copy):
             self.assertNotIn("releases/download", page)
             shutil.rmtree(self.tmp / "assets")
         assets = self.build()
-        (assets / "SHA256SUMS").write_text((assets / "SHA256SUMS").read_text().replace("a", "b", 1))
-        self.assertIn("SHA256SUMS", self.site(assets)[1][0])
+        (assets / "SHA256SUMS").write_text("x")
+        self.assertIn("exactly", self.site(assets)[1][0])
         (assets / "SHA256SUMS").unlink()
-        self.assertIn("lacks SHA256SUMS", self.site(assets)[1][0])
+        (assets / f"{BASE}-utm.zip").unlink()
+        self.assertIn("exactly", self.site(assets)[1][0])
+        (assets / f"{BASE}.manifest.json").write_text("not JSON")
+        (assets / f"{BASE}-utm.zip").write_bytes(b"archive")
+        self.assertIn("public fields", self.site(assets)[1][0])
 
     def test_recipe_changed_after_the_build(self):
         assets = self.build()
@@ -188,11 +196,11 @@ class Page(Copy):
         self.assertEqual((problems, "utm://" in newer, "No verified download" in newer, "Not tested yet" in newer, "utm://" in older), ([], False, True, True, True))
 
     def test_published_release(self):
-        asset = {"name": "SHA256SUMS", "browser_download_url": "https://example.com/SHA256SUMS", "size": 3, "digest": "sha256:" + "a" * 64}
+        asset = {"name": "a.zip", "browser_download_url": "https://example.com/a.zip", "size": 3, "digest": "sha256:" + "a" * 64}
         answers = {None: None, "draft": json.dumps({"draft": True, "assets": [asset]}), "public": json.dumps({"draft": False, "assets": [asset, {**asset, "name": "old", "digest": None}]})}
         self.assertEqual([c.published(BASE, lambda address: answers[key]) for key in (None, "draft")], [None, None])
         self.assertEqual(c.published(BASE, lambda address: answers["public"]),
-                         {"SHA256SUMS": {"url": "https://example.com/SHA256SUMS", "size": 3, "sha256": "a" * 64}, "old": {"url": "https://example.com/SHA256SUMS", "size": 3, "sha256": ""}})
+                         {"a.zip": {"url": "https://example.com/a.zip", "size": 3, "sha256": "a" * 64}, "old": {"url": "https://example.com/a.zip", "size": 3, "sha256": ""}})
 
 
 class Upstream(Copy):

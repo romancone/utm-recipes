@@ -6,7 +6,7 @@
   catalog.py upstream              report Ubuntu serials newer than the newest pinned one
 
 A base is identified by its path and its pins. The page offers Download and Open in UTM for a base only if a
-public release with that exact name matches those pins. Needs Python 3.9 or later, git and Docker Compose (no daemon).
+public release with that exact name holds the archive and a public manifest that match those pins. Needs Python 3.9 or later, git and Docker Compose (no daemon).
 """
 import argparse
 import hashlib
@@ -25,6 +25,9 @@ REPOSITORY = "https://github.com/romancone/utm-recipes"
 API = "https://api.github.com/repos/romancone/utm-recipes"
 STREAM = "https://cloud-images.ubuntu.com/releases/streams/v1/com.ubuntu.cloud:released:download.json"
 MAX_FILES = 3
+# The public manifest of a release: exactly these fields, all strings.
+MANIFEST = {"os": "str", "release": "str", "arch": "str", "revision": "str", "built_utc": "str", "sha256": "str",
+            "recipe": ["cloud_init_sha256", "commit", "source_sha256"], "builder": ["commit"]}
 TAG = re.compile(r"(ubuntu)-(\d+\.\d+)-(arm64)-(r[1-9]\d*)")
 PAGE = """<!doctype html>
 <html lang="en">
@@ -176,32 +179,34 @@ class Repo:
     def release(self, base, assets):
         """The download of exactly this revision, or the reason why the release cannot be offered. No release: (None, None)."""
         tag = base["id"]
-        archive, manifest, sums = f"{tag}-utm.zip", f"{tag}.manifest.json", "SHA256SUMS"
+        archive, manifest = f"{tag}-utm.zip", f"{tag}.manifest.json"
         if assets is None:
             return None, None
-        missing = [name for name in (archive, manifest, sums) if name not in assets]
-        if missing:
-            return None, f"{tag}: the release lacks {', '.join(missing)}"
-        text = read(assets[manifest])
-        built = json.loads(text)
-        commit = built["inputs"]["source_repository_commit"]
+        if set(assets) != {archive, manifest}:
+            return None, f"{tag}: the release must hold exactly {archive} and {manifest}, not {', '.join(sorted(assets)) or 'nothing'}"
+        try:
+            built = json.loads(read(assets[manifest]))
+            shape = {k: (sorted(v) if isinstance(v, dict) else type(v).__name__) for k, v in built.items()}
+        except (ValueError, AttributeError):
+            shape = None
+        if shape != MANIFEST:
+            return None, f"{tag}: the release manifest does not have exactly the public fields; no download is offered"
+        commit = built["recipe"]["commit"]
         same = {
-            "name": (built["name"], tag),
-            "source image": ({k: built["source"][k] for k in ("url", "serial", "sha256")}, base["source"]),
-            "cloud-init document": (built["inputs"]["cloud_init"]["sha256"], base["cloud_init"]["sha256"]),
-            "archive SHA-256": (built["archive"]["sha256"], assets[archive]["sha256"]),
-            "archive size": (built["archive"]["bytes"], assets[archive]["size"]),
-            "SHA256SUMS": (dict(reversed(line.split("  ", 1)) for line in read(assets[sums]).decode().splitlines()),
-                           {archive: assets[archive]["sha256"], manifest: hashlib.sha256(text).hexdigest()}),
-            "builder named in docs/build.md": (built["builder"]["commit"] in (self.root / "docs/build.md").read_text(), True),
-            "uncommitted builder files": (built["builder"]["uncommitted_files"], 0),
-            "recipe commit in this history": (bool(commit) and self.git("merge-base", "--is-ancestor", commit, "HEAD", check=False) is not None, True),
+            "name": ("-".join(built[k] for k in ("os", "release", "arch", "revision")), tag),
+            "source image": (built["recipe"]["source_sha256"], base["source"]["sha256"]),
+            "cloud-init document": (built["recipe"]["cloud_init_sha256"], base["cloud_init"]["sha256"]),
+            "archive SHA-256": (built["sha256"], assets[archive]["sha256"]),
+            "builder named in docs/build.md": (re.fullmatch(r"[0-9a-f]{40}", str(built["builder"]["commit"])) is not None
+                                               and built["builder"]["commit"] in (self.root / "docs/build.md").read_text(), True),
+            "recipe commit in this history": (re.fullmatch(r"[0-9a-f]{40}", str(commit)) is not None
+                                              and self.git("merge-base", "--is-ancestor", commit, "HEAD", check=False) is not None, True),
         }
         wrong = [what for what, (found, wanted) in same.items() if found != wanted]
         if wrong:
             return None, f"{tag}: the release does not match this recipe ({', '.join(wrong)}); no download is offered"
         return {"url": assets[archive]["url"], "file": archive, "size": assets[archive]["size"], "sha256": assets[archive]["sha256"],
-                "sums": assets[sums]["url"], "manifest": assets[manifest]["url"], "builder": built["builder"]}, None
+                "manifest": assets[manifest]["url"], "builder": built["builder"]["commit"], "built": built["built_utc"]}, None
 
     def site(self, assets_of):
         """index.html and the releases that could not be offered. `assets_of` returns the assets of a tag, or None."""
@@ -219,14 +224,13 @@ class Repo:
                         f'<p>Do not start the imported VM. Continue with {link(blob + "docs/walkthrough.md", "the walkthrough")}: it is the template that you clone.</p>',
                         f'<p>If nothing happens, or to check the file first: download {link(release["url"], release["file"])} ({release["size"] / 1e9:.1f} GB), '
                         f'unpack it and double-click the VM inside. Its SHA-256 is <code>{release["sha256"]}</code>. '
-                        f'See also {link(release["sums"], "SHA256SUMS")} and the {link(release["manifest"], "build manifest")}.</p>']
+                        f'See also the {link(release["manifest"], "release manifest")}.</p>']
             else:
                 out.append("<p>No verified download of this revision is published. You can build it yourself.</p>")
             rows = [("Ubuntu image", f'{link(base["source"]["url"], "serial " + base["source"]["serial"])}, SHA-256 <code>{base["source"]["sha256"]}</code>'),
                     ("Build recipe", f'{link(blob + base["cloud_init"]["path"], "cloud-init.yaml")}, SHA-256 <code>{base["cloud_init"]["sha256"]}</code>')]
             if release:
-                builder = release["builder"]
-                rows.append(("Built with", link(f"https://github.com/romancone/utm-cli/commit/{builder['commit']}", f"utm-cli builder {builder['version']}")))
+                rows.append(("Built", f'{html.escape(release["built"])} with {link("https://github.com/romancone/utm-cli/commit/" + release["builder"], "utm-cli builder " + release["builder"][:7])}'))
             rows += [("Build yourself", f'{link(blob + "docs/build.md", "Build the image")} from this exact recipe: <code>git -C utm-recipes checkout --detach {commit}</code>'),
                      ("Tested", link(blob + self.rel(results), "Results") if tested else "Not tested yet")]
             for app in apps:
@@ -303,7 +307,7 @@ def main():
     commands.add_parser("upstream")
     p = commands.add_parser("site")
     p.add_argument("folder", help="new or existing folder for index.html; keep it outside the repository")
-    p.add_argument("--assets", help="folder with a release's ZIP, manifest and SHA256SUMS; nothing is fetched")
+    p.add_argument("--assets", help="folder with a release's ZIP and public manifest; nothing is fetched")
     args = parser.parse_args()
     repo = Repo(args.root)
     if args.command == "check":
