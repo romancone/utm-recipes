@@ -28,6 +28,14 @@ utm-cli/builder/ubuntu/build \
   --revision r1 --output ~/utm-data/images/my-ubuntu-26.04-arm64-r1
 ```
 
-It takes a few minutes. The output folder then holds the `.utm` bundle, the ZIP, a manifest and `SHA256SUMS`. Import the bundle and continue with [the walkthrough](walkthrough.md#1-import-the-image-and-keep-it-as-a-template).
+It takes a few minutes. The output folder then holds the `.utm` bundle, the ZIP, a manifest and `SHA256SUMS`. Do not import that `.utm` bundle: it is sealed read-only as the record of the build, and UTM could neither clone nor delete a VM imported from it. Unpack the ZIP into a new folder and import the copy:
+
+```bash
+mkdir ~/my-ubuntu-import
+unzip ~/utm-data/images/my-ubuntu-26.04-arm64-r1/ubuntu-26.04-arm64-r1-utm.zip -d ~/my-ubuntu-import
+open ~/my-ubuntu-import/ubuntu-26.04-arm64-r1.utm
+```
+
+Then continue with [the walkthrough](walkthrough.md#1-import-the-image-and-keep-it-as-a-template).
 
 Your ZIP will have another SHA-256 than the published one. The Ubuntu source image is pinned, but packages are installed from the Ubuntu archive on the day of the build, and UTM gives each VM new identifiers. The manifest lists every installed version, so you can compare two builds.
