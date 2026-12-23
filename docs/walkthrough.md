@@ -29,7 +29,7 @@ unzip ubuntu-26.04-arm64-r1-utm.zip
 
 **Open in UTM.** Use the button on the [download page](https://romancone.github.io/utm-recipes/). UTM downloads and imports the same file by itself. It does not check the SHA-256; use Download if you want that check.
 
-**Build yourself.** See [Build the image](build.md), then double-click the `.utm` bundle it writes.
+**Build yourself.** See [Build the image](build.md). Import the unpacked ZIP it writes, as that page shows, not the read-only `.utm` bundle next to it.
 
 ## 2. Write the first-boot data
 
