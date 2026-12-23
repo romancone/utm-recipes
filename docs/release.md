@@ -31,16 +31,24 @@ This does not run Compose or inference. For those, follow [the walkthrough](walk
 ## 3. Record
 
 1. Write the evidence, with the archive's digests and the exact versions, to `docs/results/<tag>.md` and commit.
-2. Put the three assets in one new folder and check them against the commit that will be tagged, in a clean checkout:
+2. Put the two files to publish in one new folder: the archive, and the public manifest that the builder derives from its own. The builder's full manifest, `SHA256SUMS` and logs stay on the Mac.
 
 ```bash
-mkdir "$OUT/assets"
-cp "$OUT/$TAG-utm.zip" "$OUT/$TAG.manifest.json" "$OUT/SHA256SUMS" "$OUT/assets/"
-python3 catalog/test_catalog.py
-python3 catalog/catalog.py site "$OUT/page" --assets "$OUT/assets"
+mkdir "$OUT/release"
+cp "$OUT/$TAG-utm.zip" "$OUT/release/"
+utm-cli/builder/shared/public-manifest "$OUT/$TAG.manifest.json" > "$OUT/release/$TAG.manifest.json"
 ```
 
-The last command must end with `1 download` and no error. It hashes the files and compares them, `SHA256SUMS` and the manifest with the pins of this checkout. `$OUT/page/index.html` is the download page as it will be published.
+3. Check them against the commit that will be tagged, in a clean checkout:
+
+```bash
+python3 catalog/test_catalog.py
+python3 catalog/catalog.py site "$OUT/page" --assets "$OUT/release"
+```
+
+The last command must end with `1 download` and no error. It hashes the archive and compares it and the manifest with the pins of this checkout. `$OUT/page/index.html` is the download page as it will be published.
+
+The public manifest holds only `os`, `release`, `arch`, `revision`, `built_utc`, `sha256` (of the ZIP), `recipe.commit`, `recipe.source_sha256`, `recipe.cloud_init_sha256` and `builder.commit`. The four first fields, joined with `-`, are the tag.
 
 ## 4. Tag and publish
 
@@ -48,19 +56,34 @@ After approval and merge, in a clean checkout of the merge commit. `gh auth stat
 
 ```bash
 git tag "$TAG" && git push origin "refs/tags/$TAG"
+git ls-remote origin "refs/tags/$TAG"
 gh release create "$TAG" --repo romancone/utm-recipes --verify-tag --draft --title "$TAG" \
-  --notes "Ubuntu 26.04 ARM64 r1 for stock UTM. Start with the README." "$OUT/assets/"*
+  --notes "Ubuntu 26.04 ARM64 r1 for stock UTM. Start with the README." \
+  "$OUT/release/$TAG-utm.zip" "$OUT/release/$TAG.manifest.json"
 ```
 
-A draft is not public. Download it again, compare the downloaded bytes the same way, and then publish:
+`git ls-remote` must print the reviewed commit. A draft is not public. Download both files again and compare each with the local file and with the digest GitHub reports for it:
 
 ```bash
 gh release download "$TAG" --repo romancone/utm-recipes --dir "$OUT/downloaded"
+shasum -a 256 "$OUT/release/"* "$OUT/downloaded/"*
+gh release view "$TAG" --repo romancone/utm-recipes --json assets --jq '.assets[] | "\(.digest)  \(.name)"'
 python3 catalog/catalog.py site "$OUT/page" --assets "$OUT/downloaded"
+```
+
+Every file must have one SHA-256 in all three places, and the ZIP's must be the `sha256` in the manifest. Then publish, and repeat the download and the comparison with the public release:
+
+```bash
 gh release edit "$TAG" --repo romancone/utm-recipes --draft=false
 ```
 
 The download page offers the release after the next run of the `publish` workflow: start it by hand, or wait for the daily run. It compares the public release with the recipe again and fails, offering nothing, if they differ. GitHub Pages must use GitHub Actions as its source; the maintainer sets that once.
+
+To check a downloaded archive in UTM without any private file, give the verifier the two public files:
+
+```bash
+utm-cli/builder/ubuntu/verify --clone --archive "$OUT/downloaded/$TAG-utm.zip" --manifest "$OUT/downloaded/$TAG.manifest.json"
+```
 
 ## 5. Check the public release
 
