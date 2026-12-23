@@ -147,3 +147,15 @@ ssh -i ~/my-vm/key -p 2222 -N -L 127.0.0.1:8080:127.0.0.1:8080 ubuntu@127.0.0.1
 - **Firewall.** The image sets up no firewall. Ubuntu's and Docker's default network rules apply, and nothing restricts what the VM and its containers can reach. From outside, only the ports you forward reach the VM. Add your own rules if you need a stricter policy.
 - **Updates.** Automatic updates are off. Run `sudo apt update && sudo apt upgrade` when you want them.
 - **More VMs.** Repeat steps 2 and 3 with a new folder, `instance-id`, key and host port.
+
+## Troubleshooting
+
+**UTM can neither clone nor delete a VM.** UTM says "Failed to clone VM", or that the VM "couldn't be removed because you don't have permission to access it". The VM was imported from a read-only `.utm` bundle, such as the sealed bundle next to the ZIP of your own build, and UTM kept its files read-only. While it is in UTM's list, a new build also fails at "exporting the bundle from UTM", because the name is taken.
+
+Remove it in Finder. Terminal cannot do it, with or without `sudo`: macOS keeps other programs out of UTM's folder.
+
+1. In UTM, right-click the VM and choose **Show in Finder**.
+2. Move the selected `.utm` bundle to the Trash.
+3. Quit UTM and open it again if the VM is still listed.
+
+Then import a writable copy: unpack the ZIP into a new folder and open the `.utm` bundle inside it.
