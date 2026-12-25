@@ -19,7 +19,7 @@ set -eu
 set -- "$(uv tool dir)/mlx-lm/bin/mlx_lm.server" --host 127.0.0.1 --port "${PORT:-8080}" --model "$MODEL_PATH"
 case "${METAL_SHIM:-off}" in
   off) echo "mlx-lm: stock Metal, no capability shim (METAL_SHIM=off)"; exec "$@" ;;
-  on) echo "mlx-lm: Metal with the capability shim (METAL_SHIM=on)"; exec utm-metal-shim run "$@" ;;
+  on) echo "mlx-lm: starting through the Metal capability shim (METAL_SHIM=on)"; exec utm-metal-shim run "$@" ;;
   *) echo "mlx-lm: METAL_SHIM must be on or off" >&2; exit 2 ;;
 esac
 '''

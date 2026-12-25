@@ -26,7 +26,7 @@ set -eu
 set -- "$(command -v llama-server)" --host 127.0.0.1 --port "${PORT:-8080}" --model "$MODEL_PATH" \
   --ctx-size "${CONTEXT_SIZE:-4096}" --parallel 1 --n-gpu-layers 99 --log-verbosity "${LOG_VERBOSITY:-3}"
 case "${METAL_SHIM:-on}" in
-  on) echo "llama.cpp: Metal with the capability shim (METAL_SHIM=on)"; exec utm-metal-shim run "$@" ;;
+  on) echo "llama.cpp: starting through the Metal capability shim (METAL_SHIM=on)"; exec utm-metal-shim run "$@" ;;
   off) echo "llama.cpp: stock Metal, no capability shim (METAL_SHIM=off)"; exec "$@" ;;
   *) echo "llama.cpp: METAL_SHIM must be on or off" >&2; exit 2 ;;
 esac

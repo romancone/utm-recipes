@@ -79,7 +79,7 @@ curl -s http://127.0.0.1:8080/v1/chat/completions -H 'Content-Type: application/
 
 | Application | Model | Notes |
 | --- | --- | --- |
-| [llama.cpp b13526-r1](../apps/macos/llama.cpp/b13526-r1) | `MODEL_PATH` is a GGUF file in the VM | Runs through the base's Metal capability shim. The log says `llama.cpp: Metal with the capability shim`; if the shim is missing or its probe fails the server does not start, and nothing falls back to another mode. `METAL_SHIM=off` selects stock Metal for diagnostics. `LOG_VERBOSITY=4` logs the GPU device and the layers it runs |
+| [llama.cpp b13526-r1](../apps/macos/llama.cpp/b13526-r1) | `MODEL_PATH` is a GGUF file in the VM | Runs through the base's Metal capability shim. The log says `utm-metal-shim: on for …llama-server` once the shim is active; if the shim is missing or its probe fails the launcher says so and the server does not start. Nothing falls back to another mode. `METAL_SHIM=off` selects stock Metal for diagnostics. `LOG_VERBOSITY=4` logs the GPU device and the layers it runs |
 | [mlx-lm 0.32.2-r1](../apps/macos/mlx-lm/0.32.2-r1) | `MODEL_PATH` is an MLX model folder in the VM | Runs on stock Metal; it does not need the shim. `METAL_SHIM=on` runs it through the shim all the same. The first selection downloads Python and the packages from PyPI |
 
 Only one application runs in a VM at a time. What was tested, and with which versions, is in [the results](results/macos-27-arm64-r1.md).

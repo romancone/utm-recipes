@@ -260,7 +260,7 @@ class MacOS(Copy):
     def test_llama_model_path_context_size_and_backend(self):
         model = "@/model.gguf"
         status, said, command = self.start(LLAMA, MODEL_PATH=model)
-        self.assertEqual((status, command[:3], said), (0, ["utm-metal-shim", "run", "bin/llama-server"], ["llama.cpp: Metal with the capability shim (METAL_SHIM=on)"]))
+        self.assertEqual((status, command[:3], said), (0, ["utm-metal-shim", "run", "bin/llama-server"], ["llama.cpp: starting through the Metal capability shim (METAL_SHIM=on)"]))
         larger = self.start(LLAMA, MODEL_PATH=model, CONTEXT_SIZE="8192")[2]
         at = command.index("--ctx-size") + 1
         self.assertEqual((command[at], larger[at], command[:at], command[at + 1:]), ("4096", "8192", larger[:at], larger[at + 1:]))
