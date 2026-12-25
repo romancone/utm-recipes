@@ -66,12 +66,12 @@ On a third VM made from the same base, with the same recipe files, model, settin
 
 Warm medians, same `llama-server` binary, model and settings on the same Mac. The native and CPU rows come from an earlier build of this base and were not repeated here.
 
-| Mode | Prompt, tokens per second | Generation, tokens per second |
-| --- | --- | --- |
-| Natively on the Mac, Metal | 956 | 65 |
-| VM, CPU alone | 140 | 22 |
-| VM, stock Metal (`METAL_SHIM=off`) | 207 | 8.8 |
-| VM, capability shim (the default) | 956 | 61.5 |
+| Mode | Prompt, tokens per second | Generation, tokens per second | Model weights | Flash Attention | GPU of the Mac, warm runs |
+| --- | --- | --- | --- | --- | --- |
+| Natively on the Mac, Metal | 955.7 | 65.2 | In Metal | Not recorded | Not sampled |
+| VM, CPU alone (0 GPU layers) | 139.9 | 21.8 | In CPU memory | Not recorded | Not sampled; no GPU work expected |
+| VM, stock Metal (`METAL_SHIM=off`) | 206.9 | 8.8 | 1208.95 MiB in a CPU buffer, 0.49 MiB in Metal buffers | Not supported, disabled | 26% busy on average, 72% at most |
+| VM, capability shim (the default) | 955.8 | 61.5 | 1211.05 MiB in one Metal buffer | Enabled | 92% busy on average, 99% at most |
 
 llama.cpp b13526 needs the shim in the VM. On stock Metal it answers correctly but generates slower than on the CPU alone, and only the speed shows it. Keep `METAL_SHIM=off` for diagnostics.
 
@@ -111,4 +111,4 @@ Selecting one application while another runs replaces it: in an earlier run on t
 
 ## Portable checks
 
-The 25 offline catalog tests and the catalog check passed on macOS with this commit. Hosted GitHub Actions on Ubuntu had not run at this point.
+The 25 offline catalog tests and the catalog check passed on macOS with this commit. The same tests and check run in hosted GitHub Actions on Ubuntu for every change to this repository.
