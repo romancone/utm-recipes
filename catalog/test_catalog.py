@@ -256,6 +256,11 @@ class MacOS(Copy):
             self.git("checkout", "-q", "--", ".")
         (self.root / LLAMA / ".env.example").unlink()
         self.fails(".env.example is missing", self.repo.check)
+        (self.root / MLX / ".env.example").unlink()
+        self.git("checkout", "-q", "--", LLAMA)
+        self.fails("points to .env.example, which is missing", self.repo.check)
+        self.edit(f"{MLX}/mise.toml", "; see .env.example", "")
+        self.assertEqual([a["files"] for a in self.repo.check()[1] if a["name"] == "mlx-lm"], [["mise.toml"]])
 
     def test_llama_model_path_context_size_and_backend(self):
         model = "@/model.gguf"

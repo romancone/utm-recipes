@@ -316,6 +316,7 @@ class Repo:
             need("${MODEL_PATH:?" in start, f"{key}/mise.toml: the start task must require MODEL_PATH")
             for word in ("curl ", "wget ", "git clone", "cmake", "make ", "cc ", "clang"):
                 need(word not in install + start, f"{key}/mise.toml: tasks download no model and compile nothing ({word.strip()})")
+            need(".env.example" in found or ".env.example" not in (folder / "mise.toml").read_text(), f"{key}/mise.toml: points to .env.example, which is missing")
             if ".env.example" in found:
                 example = env_example((folder / ".env.example").read_text(), f"{key}/.env.example")
                 need(example.get("MODEL_PATH"), f"{key}/.env.example: MODEL_PATH is missing or empty")
