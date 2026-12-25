@@ -4,6 +4,7 @@ name: publish
 # main, and a run started by hand after a release: also deploy the page to GitHub Pages.
 # Daily: deploy the page and report a newer Canonical serial as an issue, for review.
 # The VM archive is built, tested and released on a Mac, never here; docs/release.md has the procedure.
+# macOS recipes are checked here as text only: no macOS runner, no restore image and no macOS VM.
 on:
   pull_request:
   push:
@@ -29,6 +30,11 @@ jobs:
         run: |
           command -v cloud-init >/dev/null || { sudo apt-get update -q && sudo apt-get install -qy cloud-init; }
           for f in base-image/ubuntu/*/*/cloud-init.yaml; do cloud-init schema --config-file "$f"; done
+      - name: Frozen revisions # nothing that exists in the target branch may change; a new revision is a new folder
+        if: github.event_name == 'pull_request' || github.event_name == 'push'
+        env:
+          TARGET: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: python3 catalog/catalog.py check --against "$TARGET"
       - name: Recipes and download page # one pass: validates every recipe, then writes the page
         env:
           GITHUB_TOKEN: ${{ github.token }}

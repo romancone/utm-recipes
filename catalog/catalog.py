@@ -1,12 +1,17 @@
 #!/usr/bin/env python3
 """Checks the recipes and writes the download page.
 
-  catalog.py check                 validate the pins, the recipe folders, the rendered Compose files and released files
+  catalog.py check [--against <ref>]
+                                   validate the pins, the recipe folders, the rendered Compose files, the macOS recipes
+                                   and released files; with --against, also that no revision that exists in <ref>
+                                   (the branch a change is going into) was changed, removed or renamed
   catalog.py site <folder>         write <folder>/index.html; --assets <folder> reads a release from local files
   catalog.py upstream              report Ubuntu serials newer than the newest pinned one
 
-A base is identified by its path and its pins. The page offers Download and Open in UTM for a base only if a
-public release with that exact name holds the archive and a public manifest that match those pins. Needs Python 3.9 or later, git and Docker Compose (no daemon).
+A base is identified by its path and its pins. The page offers Download and Open in UTM for an Ubuntu base only if a
+public release with that exact name holds the archive and a public manifest that match those pins. A macOS base is
+built on the owner's Mac and is never offered as a download. Needs Python 3.11 or later, git, Docker Compose (no
+daemon) and a POSIX sh.
 """
 import argparse
 import hashlib
@@ -16,6 +21,8 @@ import os
 import re
 import subprocess
 import sys
+import tempfile
+import tomllib
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -29,6 +36,16 @@ MAX_FILES = 3
 MANIFEST = {"os": "str", "release": "str", "arch": "str", "revision": "str", "built_utc": "str", "sha256": "str",
             "recipe": ["cloud_init_sha256", "commit", "source_sha256"], "builder": ["commit"]}
 TAG = re.compile(r"(ubuntu)-(\d+\.\d+)-(arm64)-(r[1-9]\d*)")
+BUILDER = "https://github.com/romancone/utm-cli"
+HEX40, HEX64 = r"[0-9a-f]{40}", r"[0-9a-f]{64}"
+# base-image/macos/sources: one table per base revision with exactly these keys.
+MACOS_SOURCE = {"build", "version", "url", "sha256", "builder", "builder_commit"}
+# base-image/macos/<release>/r<N>/build.toml: exactly these tables and keys, as the builder reads them.
+BUILD_TOML = {"tools": {"mise": {"version", "url", "sha256", "archive_binary"}, "uv": {"version", "url", "sha256", "archive_binary"}},
+              "metal_shim": {"repository", "commit", "path"}}
+# What a macOS application may hold, and what it must hold. Three files is the limit for every recipe.
+MACOS_APP_FILES = ("mise.toml", ".env.example", "uv.lock")
+MACOS_APP_REQUIRED = {"llama.cpp": ("mise.toml", ".env.example")}
 PAGE = """<!doctype html>
 <html lang="en">
 <head>
@@ -46,7 +63,7 @@ PAGE = """<!doctype html>
 </head>
 <body>
 <h1>Virtual machines for UTM</h1>
-<p>Plain Ubuntu server VMs with Vulkan, Docker, Compose and SSH for Apple Silicon Macs. They need <a href="https://mac.getutm.app/">UTM</a> 5.0.9 or later.</p>
+<p>Virtual machines for Apple Silicon Macs with the GPU of the Mac working inside: plain Ubuntu server VMs with Vulkan, Docker, Compose and SSH, and a macOS VM with its desktop, SSH and Metal that you build on your own Mac. They need <a href="https://mac.getutm.app/">UTM</a> 5.0.9 or later.</p>
 <!--bases-->
 <p><a href="https://github.com/romancone/utm-recipes">Recipes and source</a></p>
 </body>
@@ -74,6 +91,102 @@ def sha256(path):
 def version_key(text):
     """Orders 26.04 < 26.10, b13499 < b13526 and r2 < r10."""
     return [int(n) for n in re.findall(r"\d+", text)]
+
+
+def toml(text, where):
+    try:
+        return tomllib.loads(text)
+    except tomllib.TOMLDecodeError as error:
+        raise CatalogError(f"{where}: {error}")
+
+
+def keys(value):
+    """The shape of a TOML document: tables as dictionaries of shapes, everything else as its key."""
+    return {k: keys(v) for k, v in value.items()} if isinstance(value, dict) else None
+
+
+def shape(expected):
+    return {k: shape(v) for k, v in expected.items()} if isinstance(expected, dict) else {k: None for k in expected}
+
+
+def macos_sources(text, where):
+    """base-image/macos/sources: [<release>-arm64-r<N>] with Apple's restore image and the builder it was tested with."""
+    pins = {}
+    for name, pin in toml(text, where).items():
+        m = re.fullmatch(r"(\d+)-(arm64)-(r[1-9]\d*)", name)
+        need(m and isinstance(pin, dict), f"{where}: [{name}]: expected a table [<release>-arm64-r<N>]")
+        need(set(pin) == MACOS_SOURCE and all(isinstance(v, str) for v in pin.values()),
+             f"{where}: [{name}]: expected exactly the strings {', '.join(sorted(MACOS_SOURCE))}")
+        need(re.fullmatch(r"\d{2}[A-Z]\d{1,4}[a-z]?", pin["build"]), f"{where}: [{name}]: build is not a macOS build such as 26C62")
+        need(re.fullmatch(re.escape(m[1]) + r"(\.\d+){0,2}", pin["version"]), f"{where}: [{name}]: version is not a macOS {m[1]} version")
+        need(pin["url"].startswith("https://updates.cdn-apple.com/")
+             and pin["url"].endswith(f"/UniversalMac_{pin['version']}_{pin['build']}_Restore.ipsw"),
+             f"{where}: [{name}]: the URL is not Apple's restore image of macOS {pin['version']} ({pin['build']})")
+        need(re.fullmatch(HEX64, pin["sha256"]), f"{where}: [{name}]: sha256 is not 64 hex digits")
+        need(pin["builder"] == BUILDER and re.fullmatch(HEX40, pin["builder_commit"]), f"{where}: [{name}]: the builder must be {BUILDER} at a full commit")
+        pins[f"macos-{m[1]}-{m[2]}-{m[3]}"] = pin
+    return pins
+
+
+def build_toml(text, where):
+    """A macOS build.toml: the pins of mise, uv and the Metal capability shim, and nothing about the restore image or the builder."""
+    pins = toml(text, where)
+    need(keys(pins) == shape(BUILD_TOML), f"{where}: expected exactly [tools.mise] and [tools.uv] with version, url, sha256 and archive_binary, "
+                                          "and [metal_shim] with repository, commit and path")
+    for name, tool in pins["tools"].items():
+        need(all(isinstance(v, str) and v for v in tool.values()), f"{where}: [tools.{name}]: every value is a non-empty string")
+        need(tool["url"].startswith("https://") and tool["version"] in tool["url"], f"{where}: [tools.{name}]: the URL is not the HTTPS address of version {tool['version']}")
+        need(re.fullmatch(HEX64, tool["sha256"]), f"{where}: [tools.{name}]: sha256 is not 64 hex digits")
+        parts = tool["archive_binary"].split("/")
+        need(not tool["archive_binary"].startswith("/") and all(part not in ("", ".", "..") for part in parts),
+             f"{where}: [tools.{name}]: archive_binary is the relative path of the executable inside the archive")
+    shim = pins["metal_shim"]
+    need(all(isinstance(v, str) and v for v in shim.values()) and shim["repository"].startswith("https://") and re.fullmatch(HEX40, shim["commit"])
+         and not shim["path"].startswith("/") and ".." not in shim["path"].split("/"),
+         f"{where}: [metal_shim]: expected an HTTPS repository, a full commit and a relative source path")
+    return pins
+
+
+def env_example(text, where):
+    """KEY=value lines of an .env.example, in order."""
+    values = {}
+    for line in text.splitlines():
+        if line.strip() and not line.startswith("#"):
+            m = re.fullmatch(r"([A-Z][A-Z0-9_]*)=(.*)", line)
+            need(m and m[1] not in values, f"{where}: expected one KEY=value per line, each key once")
+            values[m[1]] = m[2]
+    return values
+
+
+def start_command(folder, **values):
+    """The command a macOS recipe's start task ends in, with the values of .env.example overridden by `values`
+    (None leaves a key out, so the task's own default applies).
+
+    The task runs in sh with stand-ins for every program it starts, so nothing of the application is needed. Returns
+    (exit status, the lines the task printed, the final command as a list or None)."""
+    recipe = toml((folder / "mise.toml").read_text(), folder.name)
+    example = folder / ".env.example"
+    env = {**(env_example(example.read_text(), example.name) if example.exists() else {}), **values}
+    with tempfile.TemporaryDirectory() as tmp:
+        bin = Path(tmp) / "bin"
+        bin.mkdir()
+        for name in ("llama-server", "utm-metal-shim", "uv"):
+            (bin / name).write_text(f'#!/bin/sh\n[ "$1 $2" = "tool dir" ] && {{ echo "{tmp}/tools"; exit 0; }}\nprintf \'%s\\n\' "argv:{name}" "$@" | sed \'s|^{tmp}/||\'\n')
+            (bin / name).chmod(0o755)
+        server = Path(tmp) / "tools/mlx-lm/bin/mlx_lm.server"
+        server.parent.mkdir(parents=True)
+        server.write_text(f'#!/bin/sh\nprintf \'%s\\n\' "argv:mlx_lm.server" "$@" | sed \'s|^{tmp}/||\'\n')
+        server.chmod(0o755)
+        (Path(tmp) / "model.gguf").write_text("x")
+        (Path(tmp) / "model").mkdir()
+        (Path(tmp) / "model/config.json").write_text("{}")
+        env = {k: v.replace("@", tmp) for k, v in env.items() if v is not None}
+        r = subprocess.run(["sh", "-c", recipe["tasks"]["start"]["run"]], capture_output=True, text=True, cwd=tmp,
+                           env={"PATH": f"{bin}:/usr/bin:/bin", **env})
+    lines = r.stdout.splitlines()
+    at = next((i for i, line in enumerate(lines) if line.startswith("argv:")), None)
+    said = [line.replace(tmp + "/", "") for line in (lines if at is None else lines[:at]) + r.stderr.splitlines()]
+    return r.returncode, said, None if at is None else [lines[at][5:], *lines[at + 1:]]
 
 
 class Repo:
@@ -119,7 +232,7 @@ class Repo:
     def bases(self):
         """Every base revision, newest first: its name from the path, its pinned source and its cloud-init document."""
         pins, result, root = self.sources(), [], self.root / "base-image"
-        need([p.name for p in root.iterdir()] == ["ubuntu"], "base-image/: only ubuntu has catalog rules so far")
+        need(sorted(p.name for p in root.iterdir()) == ["macos", "ubuntu"], "base-image/: only macos and ubuntu have catalog rules so far")
         for path in (root / "ubuntu").iterdir():
             need(path.is_dir() or path.name == "sources", f"{self.rel(path)}: extra file")
         for folder in (root / "ubuntu").glob("*/*"):
@@ -128,15 +241,35 @@ class Repo:
             key = f"ubuntu-{release}-arm64-{revision}"
             need(key in pins, f"{self.rel(folder)}: no pin for {release}-arm64-{revision} in base-image/ubuntu/sources")
             found = self.files(folder, ("cloud-init.yaml",), ("cloud-init.yaml",))
-            result.append({"id": key, "release": release, "revision": revision, "source": pins.pop(key),
+            result.append({"os": "ubuntu", "id": key, "release": release, "revision": revision, "source": pins.pop(key),
                            "cloud_init": {"path": self.rel(folder / "cloud-init.yaml"), "sha256": found["cloud-init.yaml"]}})
         need(not pins, f"base-image/ubuntu/sources: no recipe folder for {', '.join(pins)}")
-        return sorted(result, key=lambda b: (version_key(b["release"]), version_key(b["revision"])), reverse=True)
+        result += self.macos_bases()
+        return sorted(result, key=lambda b: (b["os"] == "ubuntu", version_key(b["release"]), version_key(b["revision"])), reverse=True)
+
+    def macos_bases(self):
+        """Every macOS base revision: Apple's restore image and the builder from sources, the builder's pins from build.toml."""
+        root, result = self.root / "base-image/macos", []
+        pins = macos_sources((root / "sources").read_text(), "base-image/macos/sources") if (root / "sources").is_file() else {}
+        need(pins, "base-image/macos/sources: no pin")
+        for path in root.iterdir():
+            need(path.is_dir() or path.name == "sources", f"{self.rel(path)}: extra file")
+        for folder in root.glob("*/*"):
+            release, revision = folder.parent.name, folder.name
+            need(folder.is_dir() and re.fullmatch(r"r[1-9]\d*", revision), f"{self.rel(folder)}: expected a revision folder r<N>")
+            key = f"macos-{release}-arm64-{revision}"
+            need(key in pins, f"{self.rel(folder)}: no pin for {release}-arm64-{revision} in base-image/macos/sources")
+            found = self.files(folder, ("build.toml",), ("build.toml",))
+            build = build_toml((folder / "build.toml").read_text(), self.rel(folder / "build.toml"))
+            result.append({"os": "macos", "id": key, "release": release, "revision": revision, "source": pins.pop(key),
+                           "build": {"path": self.rel(folder / "build.toml"), "sha256": found["build.toml"], "pins": build}})
+        need(not pins, f"base-image/macos/sources: no recipe folder for {', '.join(pins)}")
+        return result
 
     def apps(self):
         """Every application revision, by name and then newest first, with its files and pinned images."""
         root, result = self.root / "apps", []
-        need([p.name for p in root.iterdir()] == ["ubuntu"], "apps/: only ubuntu has catalog rules so far")
+        need(sorted(p.name for p in root.iterdir()) == ["macos", "ubuntu"], "apps/: only macos and ubuntu have catalog rules so far")
         for folder in (root / "ubuntu").glob("*/*"):
             m = re.fullmatch(r"(\S+)-(r[1-9]\d*)", folder.name)
             need(folder.is_dir() and m, f"{self.rel(folder)}: expected a folder <upstream release>-r<N>")
@@ -148,8 +281,56 @@ class Repo:
                 for port in service.get("ports", []):
                     need(port.get("host_ip") == "127.0.0.1", f"{key}: service {name} publishes a port outside loopback")
                 images.append(image)
-            result.append({"name": folder.parent.name, "release": m[1], "revision": m[2], "path": key, "files": sorted(found), "images": sorted(images)})
-        return sorted(result, key=lambda a: (a["name"], [-n for n in version_key(a["release"])], [-n for n in version_key(a["revision"])]))
+            result.append({"os": "ubuntu", "name": folder.parent.name, "release": m[1], "revision": m[2], "path": key, "files": sorted(found), "images": sorted(images)})
+        result += self.macos_apps()
+        return sorted(result, key=lambda a: (a["os"], a["name"], [-n for n in version_key(a["release"])], [-n for n in version_key(a["revision"])]))
+
+    def macos_apps(self):
+        """Every macOS application revision: a native mise recipe with its upstream release pinned exactly."""
+        result = []
+        for folder in (self.root / "apps/macos").glob("*/*"):
+            m = re.fullmatch(r"(\S+)-(r[1-9]\d*)", folder.name)
+            need(folder.is_dir() and m, f"{self.rel(folder)}: expected a folder <upstream release>-r<N>")
+            name, release, key = folder.parent.name, m[1], self.rel(folder)
+            found = self.files(folder, MACOS_APP_FILES, MACOS_APP_REQUIRED.get(name, ("mise.toml",)))
+            need(name != "llama.cpp" or "uv.lock" not in found, f"{key}/uv.lock: extra file; llama.cpp has no dependency lock")
+            recipe = toml((folder / "mise.toml").read_text(), f"{key}/mise.toml")
+            tasks = recipe.get("tasks", {})
+            need(all(isinstance(tasks.get(t, {}).get("run"), str) for t in ("install", "start")), f"{key}/mise.toml: the install and start tasks are missing")
+            install, start, pins, exact = tasks["install"]["run"], tasks["start"]["run"], [], False
+            for tool, pin in recipe.get("tools", {}).items():
+                need(isinstance(pin, dict) and re.fullmatch("sha256:" + HEX64, str(pin.get("checksum"))) and pin.get("version"),
+                     f"{key}/mise.toml: tool {tool} must have an exact version and a sha256 checksum")
+                version = f"{pin.get('version_prefix', '')}{pin['version']}"
+                need("asset_pattern" not in pin or (version in pin["asset_pattern"] and "macos-arm64" in pin["asset_pattern"]),
+                     f"{key}/mise.toml: tool {tool} must take the macOS ARM64 asset of {version}")
+                pins.append(f"{tool} {version}, {pin['checksum']}")
+                exact = exact or version == release
+            packages = re.findall(r"[A-Za-z0-9][A-Za-z0-9._-]*==[A-Za-z0-9.]+", install)
+            if packages:
+                need(re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", str(recipe.get("env", {}).get("UV_EXCLUDE_NEWER"))) or "uv.lock" in found,
+                     f"{key}/mise.toml: packages need a uv.lock or env UV_EXCLUDE_NEWER as a UTC time, so that their dependencies do not change")
+                pins += packages + ([f"dependencies as published by {recipe['env']['UV_EXCLUDE_NEWER']}"] if "uv.lock" not in found else ["uv.lock"])
+            need(exact or f"{name}=={release}" in packages, f"{key}/mise.toml: nothing pins the upstream release {release} of the folder name")
+            need("0.0.0.0" not in start and "--host 127.0.0.1" in start, f"{key}/mise.toml: the start task must listen on 127.0.0.1 only")
+            need("${MODEL_PATH:?" in start, f"{key}/mise.toml: the start task must require MODEL_PATH")
+            for word in ("curl ", "wget ", "git clone", "cmake", "make ", "cc ", "clang"):
+                need(word not in install + start, f"{key}/mise.toml: tasks download no model and compile nothing ({word.strip()})")
+            if ".env.example" in found:
+                example = env_example((folder / ".env.example").read_text(), f"{key}/.env.example")
+                need(example.get("MODEL_PATH"), f"{key}/.env.example: MODEL_PATH is missing or empty")
+                for variable in example:
+                    need("${" + variable in start or "$" + variable in start, f"{key}/.env.example: {variable} is not read by the start task")
+            model = "@/model.gguf" if name == "llama.cpp" else "@/model"
+            status, said, command = start_command(folder, MODEL_PATH=model)
+            need(status == 0 and command, f"{key}/mise.toml: the start task does not start the application with the example values: {' '.join(said)}")
+            bare = start_command(folder, MODEL_PATH=model, METAL_SHIM=None)[2]
+            shim = command[0] == "utm-metal-shim"
+            need(bare and (bare[0] == "utm-metal-shim") == shim, f"{key}: .env.example and the start task disagree about the default of METAL_SHIM")
+            need(name != "llama.cpp" or shim, f"{key}/mise.toml: llama.cpp must start through utm-metal-shim by default")
+            result.append({"os": "macos", "name": name, "release": release, "revision": m[2], "path": key, "files": sorted(found), "pins": pins,
+                           "backend": "Metal with the base's capability shim by default" if shim else "Metal, without the capability shim by default"})
+        return result
 
     def compose(self, folder, **values):
         """The rendered Compose model with the values of .env.example, overridden by `values`."""
@@ -161,9 +342,42 @@ class Repo:
         need(r.returncode == 0, f"{self.rel(folder)}: {r.stderr.strip()}")
         return json.loads(r.stdout)
 
-    def check(self):
-        """A revision never changes: recipe files and pins in a release tag must still be as released."""
+    def frozen(self, ref):
+        """Nothing that exists in `ref` changed: every revision folder has the same tree, and every pin its key and value."""
+        need(self.git("rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}", check=False), f"{ref}: no such commit to compare with")
+        need(not self.git("status", "--porcelain", "--", "base-image", "apps").strip(), "base-image/ and apps/: commit the changes before comparing with " + ref)
+
+        def tree(commit):
+            folders = {}
+            for line in self.git("ls-tree", "-r", commit, "--", "base-image", "apps").splitlines():
+                entry, path = line.split("\t", 1)
+                parts = path.split("/")
+                if len(parts) > 3:  # base-image/<os>/<release>/r<N>/... and apps/<os>/<app>/<release>-r<N>/...
+                    folders.setdefault("/".join(parts[:4]), []).append(f"{entry} {'/'.join(parts[4:])}")
+            return folders
+        was, now = tree(ref), tree("HEAD")
+        for folder, entries in was.items():
+            need(folder in now, f"{folder}: this revision exists in {ref} and was removed or renamed; revisions are never deleted")
+            need(now[folder] == entries, f"{folder}: this revision exists in {ref} and was changed; copy it to a new r<N> instead")
+        for path in ("base-image/ubuntu/sources", "base-image/macos/sources"):
+            old = self.git("show", f"{ref}:{path}", check=False)
+            if old is None:
+                continue
+            new = self.git("show", f"HEAD:{path}", check=False)
+            need(new is not None, f"{path}: exists in {ref} and was removed")
+            if path.endswith("ubuntu/sources"):
+                for pin in old.splitlines():
+                    need(pin in new.splitlines(), f"{path}: the pin {pin.split('=')[0]} exists in {ref} and was changed or removed")
+            else:
+                current = macos_sources(new, path)
+                for key, pin in macos_sources(old, f"{ref}:{path}").items():
+                    need(current.get(key) == pin, f"{path}: the pin {key} exists in {ref} and was changed or removed")
+
+    def check(self, against=None):
+        """A revision never changes: recipe files and pins in a release tag, and in `against`, must still be as they were."""
         bases, apps = self.bases(), self.apps()
+        if against:
+            self.frozen(against)
         tags = [t for t in (self.git("tag", "--list", check=False) or "").split() if TAG.fullmatch(t)]
         for tag in tags:
             for line in self.git("ls-tree", "-r", tag, "--", "base-image", "apps").splitlines():
@@ -214,6 +428,9 @@ class Repo:
         commit, sections, problems = self.git("rev-parse", "HEAD").strip(), [], []
         blob, tree = f"{REPOSITORY}/blob/{commit}/", f"{REPOSITORY}/tree/{commit}/"
         for base in bases:
+            if base["os"] == "macos":
+                sections.append(self.macos_section(base, apps, commit))
+                continue
             release, problem = self.release(base, assets_of(base["id"]))
             problems += [problem] if problem else []
             results = self.root / f"docs/results/{base['id']}.md"
@@ -233,7 +450,7 @@ class Repo:
                 rows.append(("Built", f'{html.escape(release["built"])} with {link("https://github.com/romancone/utm-cli/commit/" + release["builder"], "utm-cli builder " + release["builder"][:7])}'))
             rows += [("Build yourself", f'{link(blob + "docs/build.md", "Build the image")} from this exact recipe: <code>git -C utm-recipes checkout --detach {commit}</code>'),
                      ("Tested", link(blob + self.rel(results), "Results") if tested else "Not tested yet")]
-            for app in apps:
+            for app in (a for a in apps if a["os"] == "ubuntu"):
                 title = f"{app['name']} {app['release']}-{app['revision']}"
                 note = "tested on this VM" if f"## {title}\n" in tested else "not tested on this VM"
                 images = ", ".join(f"<code>{html.escape(i)}</code>" for i in app["images"])
@@ -241,6 +458,30 @@ class Repo:
             out += ["<table>", *(f"<tr><th>{name}</th><td>{value}</td></tr>" for name, value in rows), "</table>"]
             sections.append("\n".join(out))
         return PAGE.replace("<!--bases-->", "\n".join(sections)), problems
+
+    def macos_section(self, base, apps, commit):
+        """A macOS base: local build instructions only. No restore image, no VM download and no Open in UTM."""
+        blob, tree = f"{REPOSITORY}/blob/{commit}/", f"{REPOSITORY}/tree/{commit}/"
+        source, build = base["source"], base["build"]
+        results = self.root / f"docs/results/{base['id']}.md"
+        tested = results.read_text() if results.is_file() else ""
+        tools = build["pins"]["tools"]
+        rows = [("macOS", f'{html.escape(source["version"])}, build <code>{html.escape(source["build"])}</code>, ARM64. Apple\'s own restore image, '
+                          f'SHA-256 <code>{source["sha256"]}</code>; the builder fetches it from Apple'),
+                ("Contains", "The macOS desktop, SSH, "
+                             f'mise {html.escape(tools["mise"]["version"])}, uv {html.escape(tools["uv"]["version"])} and the Metal capability shim; Screen Sharing is switched on per VM'),
+                ("Builder", link(f'{BUILDER}/tree/{source["builder_commit"]}', "utm-cli " + source["builder_commit"])),
+                ("Build recipe", f'{link(blob + build["path"], "build.toml")}, SHA-256 <code>{build["sha256"]}</code>'),
+                ("Build yourself", f'{link(blob + "docs/build-macos.md", "Build the macOS image")} from this exact recipe: <code>git -C utm-recipes checkout --detach {commit}</code>'),
+                ("Tested", link(blob + self.rel(results), "Results") if tested else "Not tested yet")]
+        for app in (a for a in apps if a["os"] == "macos"):
+            title = f"{app['name']} {app['release']}-{app['revision']}"
+            note = "tested on this VM" if f"## {title}\n" in tested else "not tested on this VM"
+            pins = "; ".join(f"<code>{html.escape(p)}</code>" for p in app["pins"])
+            rows.append(("Optional", f'{link(tree + app["path"], title)} ({", ".join(app["files"])}), {note}. {html.escape(app["backend"])}. Pins: {pins}'))
+        return "\n".join([f'<h2 id="{base["id"]}">macOS {base["release"]} ARM64 {base["revision"]}</h2>',
+                          "<p>Built on your own Mac from Apple's restore image. There is no download of this VM: Apple's licence does not allow a macOS image to be passed on.</p>",
+                          "<table>", *(f"<tr><th>{name}</th><td>{value}</td></tr>" for name, value in rows), "</table>"])
 
 
 def link(address, text):
@@ -303,7 +544,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--root", default=Path(__file__).resolve().parents[1], help=argparse.SUPPRESS)
     commands = parser.add_subparsers(dest="command", required=True)
-    commands.add_parser("check")
+    commands.add_parser("check").add_argument("--against", metavar="<ref>", help="the commit a change is going into: nothing that exists there may change")
     commands.add_parser("upstream")
     p = commands.add_parser("site")
     p.add_argument("folder", help="new or existing folder for index.html; keep it outside the repository")
@@ -311,8 +552,8 @@ def main():
     args = parser.parse_args()
     repo = Repo(args.root)
     if args.command == "check":
-        bases, apps, tags = repo.check()
-        print(f"ok  {len(bases)} base, {len(apps)} app, {len(tags)} release tags compared")
+        bases, apps, tags = repo.check(args.against)
+        print(f"ok  {len(bases)} base, {len(apps)} app, {len(tags)} release tags compared" + (f", nothing frozen in {args.against} changed" if args.against else ""))
     elif args.command == "upstream":
         print("\n".join(upstream(repo, json.loads(fetch(STREAM)))))
     else:

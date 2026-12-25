@@ -1,0 +1,33 @@
+# llama.cpp b13526 server for the macOS 27 ARM64 base: the upstream release binary for macOS ARM64, unmodified,
+# on the GPU of the Mac through Metal. Values come from a .env file next to this file; see .env.example.
+[tools."github:ggml-org/llama.cpp"]
+version = "13526"
+version_prefix = "b"
+os = ["macos"]
+asset_pattern = "llama-b13526-bin-macos-arm64.tar.gz"
+checksum = "sha256:4e5908c1dcbea76e7465485be630e2799a56dab5015f1fbed447546a7f7c40d5"
+size = 17859127
+strip_components = 1
+
+[env]
+_.file = ".env"
+
+[tasks.install]
+run = 'test -x "$(command -v llama-server)"'
+
+# Loopback of the VM only: the API has no authentication. One slot, so CONTEXT_SIZE is the context of a request.
+# METAL_SHIM=on starts the server through the base's Metal capability shim, which refuses to start it when the
+# shim is missing or its probe fails: there is no fallback to stock Metal. METAL_SHIM=off is stock Metal.
+[tasks.start]
+run = '''
+set -eu
+: "${MODEL_PATH:?set MODEL_PATH in .env to a GGUF file in this VM, for example /Users/vmuser/models/model.gguf}"
+[ -f "$MODEL_PATH" ] || { echo "llama.cpp: MODEL_PATH is not a file in this VM: $MODEL_PATH" >&2; exit 2; }
+set -- "$(command -v llama-server)" --host 127.0.0.1 --port "${PORT:-8080}" --model "$MODEL_PATH" \
+  --ctx-size "${CONTEXT_SIZE:-4096}" --parallel 1 --n-gpu-layers 99 --log-verbosity "${LOG_VERBOSITY:-3}"
+case "${METAL_SHIM:-on}" in
+  on) echo "llama.cpp: Metal with the capability shim (METAL_SHIM=on)"; exec utm-metal-shim run "$@" ;;
+  off) echo "llama.cpp: stock Metal, no capability shim (METAL_SHIM=off)"; exec "$@" ;;
+  *) echo "llama.cpp: METAL_SHIM must be on or off" >&2; exit 2 ;;
+esac
+'''
