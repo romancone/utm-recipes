@@ -40,13 +40,40 @@ One request of 512 prompt tokens and 256 generated tokens at a time, context 409
 | "What is 6 times 7? Answer with the number only." | "42" |
 | After a VM restart | The server started by itself at login, in the same mode, and answered as before |
 | `CONTEXT_SIZE` from 4096 to 8192, nothing else changed | The server reports 8192 and the same model path; the model file is unchanged; still through the shim |
-| `METAL_SHIM=off` | The log says stock Metal and the shim is not in the process. It starts; it was not measured |
+| `METAL_SHIM=off` | The log says stock Metal and the shim is not in the process. It starts and answers, far slower: see the next section |
 | Empty `MODEL_PATH`, or a file that does not exist | Refused with a message; no server |
 | Shim probe made to fail (GPU family ceiling 1) | The launcher reports the failed probe; no server and no stock-Metal fallback |
 | `METAL_SHIM=auto` | Refused with a message; no server |
 | API address | `127.0.0.1:8080` in the VM only |
 
-For comparison, the same `llama-server` binary, model and settings on the same Mac in an earlier build of this base: 934 and 61 tokens per second in the VM, 956 and 65 natively on the Mac, 140 and 22 on the VM's CPU alone. Those three were not repeated here.
+### Stock Metal (`METAL_SHIM=off`)
+
+On a third VM made from the same base, with the same recipe files, model, settings and requests. The only change from the run above is `METAL_SHIM=off`.
+
+| | Cold run | Five warm runs | Warm median |
+| --- | --- | --- | --- |
+| Prompt, tokens per second | 228.5 | 202.8, 206.9, 224.2, 223.2, 193.1 | 206.9 |
+| Generation, tokens per second | 9.2 | 8.2, 6.3, 10.2, 10.0, 8.8 | 8.8 |
+
+| Check | Result |
+| --- | --- |
+| Mode | The log says stock Metal; the shim is not in the server process. Without the shim the capability probe fails |
+| GPU | Device `MTL0 (Apple Paravirtual device)`. The log says 25 of 25 layers offloaded, but the model stays in CPU memory: 1209 MiB in a `CPU_REPACK` buffer and 0.49 MiB in Metal buffers. Flash Attention is reported as not supported and disabled. The GPU of the Mac was 26% busy on average during the warm runs |
+| Memory | Server 1.9 to 2.6 GB |
+| "What is 6 times 7? Answer with the number only." | "42" |
+
+### The four modes
+
+Warm medians, same `llama-server` binary, model and settings on the same Mac. The native and CPU rows come from an earlier build of this base and were not repeated here.
+
+| Mode | Prompt, tokens per second | Generation, tokens per second |
+| --- | --- | --- |
+| Natively on the Mac, Metal | 956 | 65 |
+| VM, CPU alone | 140 | 22 |
+| VM, stock Metal (`METAL_SHIM=off`) | 207 | 8.8 |
+| VM, capability shim (the default) | 956 | 61.5 |
+
+llama.cpp b13526 needs the shim in the VM. On stock Metal it answers correctly but generates slower than on the CPU alone, and only the speed shows it. Keep `METAL_SHIM=off` for diagnostics.
 
 ## mlx-lm 0.32.2-r1
 
@@ -78,7 +105,8 @@ Selecting one application while another runs replaces it: in an earlier run on t
 ## Not tested
 
 - Any other model, context size, memory size, Mac, macOS build or UTM version.
-- llama.cpp on stock Metal beyond starting, and both applications together.
+- Both applications together.
+- Which Metal capability llama.cpp misses on stock Metal.
 - Other MLX models and MLX LM's own tools other than the server.
 
 ## Portable checks
