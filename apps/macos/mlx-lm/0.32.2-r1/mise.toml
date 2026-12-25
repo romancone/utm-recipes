@@ -1,0 +1,25 @@
+# MLX LM 0.32.2 server for the macOS 27 ARM64 base: the upstream package from PyPI, unmodified, installed with the
+# base's uv into its own environment. Values come from a .env file next to this file; see .env.example.
+# The versions of its dependencies are fixed by the date in UV_EXCLUDE_NEWER: uv ignores anything published later.
+[env]
+_.file = ".env"
+UV_EXCLUDE_NEWER = "2026-12-25T00:00:00Z"
+
+[tasks.install]
+run = 'uv tool install --python 3.12.16 --with mlx==0.33.0 mlx-lm==0.32.2'
+
+# Loopback of the VM only: the API has no authentication. MLX runs on the GPU of the Mac through Metal and needs
+# no capability shim. METAL_SHIM=on starts it through the base's shim all the same, which refuses to start it when
+# the shim is missing or its probe fails.
+[tasks.start]
+run = '''
+set -eu
+: "${MODEL_PATH:?set MODEL_PATH in .env to an MLX model folder in this VM, for example /Users/vmuser/models/model}"
+[ -f "$MODEL_PATH/config.json" ] || { echo "mlx-lm: MODEL_PATH is not an MLX model folder in this VM: $MODEL_PATH" >&2; exit 2; }
+set -- "$(uv tool dir)/mlx-lm/bin/mlx_lm.server" --host 127.0.0.1 --port "${PORT:-8080}" --model "$MODEL_PATH"
+case "${METAL_SHIM:-off}" in
+  off) echo "mlx-lm: stock Metal, no capability shim (METAL_SHIM=off)"; exec "$@" ;;
+  on) echo "mlx-lm: starting through the Metal capability shim (METAL_SHIM=on)"; exec utm-metal-shim run "$@" ;;
+  *) echo "mlx-lm: METAL_SHIM must be on or off" >&2; exit 2 ;;
+esac
+'''

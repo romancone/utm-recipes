@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Offline tests of catalog.py: python3 catalog/test_catalog.py
 
-Each test works on a temporary copy of this repository. Needs git and Docker Compose, no daemon and no network.
+Each test works on a temporary copy of this repository. Needs git, Docker Compose and sh; no daemon, no network and
+nothing of macOS.
 """
 import hashlib
 import json
@@ -21,6 +22,8 @@ import catalog as c  # noqa: E402
 
 BASE, RECIPE = "ubuntu-26.04-arm64-r1", "apps/ubuntu/llama.cpp/b13499-r1"
 CLOUD_INIT = "base-image/ubuntu/26.04/r1/cloud-init.yaml"
+MAC, MAC_SOURCES, BUILD_TOML = "macos-27-arm64-r1", "base-image/macos/sources", "base-image/macos/27/r1/build.toml"
+LLAMA, MLX = "apps/macos/llama.cpp/b13526-r1", "apps/macos/mlx-lm/0.32.2-r1"
 ZIP = f"https://github.com/romancone/utm-recipes/releases/download/{BASE}/{BASE}-utm.zip"
 
 
@@ -73,13 +76,13 @@ class Copy(unittest.TestCase):
 class Recipes(Copy):
     def test_committed_recipes(self):
         bases, apps, tags = self.repo.check()
-        self.assertEqual(([b["id"] for b in bases], [a["path"] for a in apps], tags), ([BASE], [RECIPE], []))
+        self.assertEqual(([b["id"] for b in bases], [a["path"] for a in apps], tags), ([BASE, MAC], [LLAMA, MLX, RECIPE], []))
 
     def test_missing_or_broken_pins(self):
         sources = self.root / "base-image/ubuntu/sources"
         line = sources.read_text()
         for broken, message in ((line.replace("sha256:", "sha256:zz"), "expected"), (line.replace("20261212 ", "20261213 "), "not the one of serial"),
-                                (line.replace("cloud-images.ubuntu.com", "example.com"), "not a Canonical"), (line + line, "pinned twice"), ("", "no pin")):
+                                (line.replace("cloud-images.ubuntu.com", "example.com"), "not a Canonical"), (line + line, "pinned twice"), ("", "no pin for 26.04")):
             sources.write_text(broken)
             self.fails(message, self.repo.check)
         sources.write_text(line + line.replace("-r1=", "-r2="))
@@ -95,7 +98,8 @@ class Recipes(Copy):
         self.fails("outside loopback", self.repo.check)
 
     def test_extra_recipe_files(self):
-        for path in (f"{RECIPE}/run.sh", f"{RECIPE}/.hidden", f"{RECIPE}/nested/file", "base-image/ubuntu/26.04/r1/user-data", "base-image/ubuntu/notes"):
+        for path in (f"{RECIPE}/run.sh", f"{RECIPE}/.hidden", f"{RECIPE}/nested/file", "base-image/ubuntu/26.04/r1/user-data", "base-image/ubuntu/notes",
+                     f"{LLAMA}/run.sh", f"{LLAMA}/.env", f"{LLAMA}/uv.lock", f"{MLX}/nested/file", "base-image/macos/27/r1/sources", "base-image/macos/notes"):
             target = self.root / path
             target.parent.mkdir(exist_ok=True)
             target.write_text("x")
@@ -193,6 +197,7 @@ class Page(Copy):
         self.commit()
         page, problems = self.site(assets)
         newer, older = page.split('<h2 id="ubuntu-26.04-arm64-r1">')
+        older = older.split('<h2 id="macos-')[0]
         self.assertEqual((problems, "utm://" in newer, "No verified download" in newer, "Not tested yet" in newer, "utm://" in older), ([], False, True, True, True))
 
     def test_published_release(self):
@@ -201,6 +206,132 @@ class Page(Copy):
         self.assertEqual([c.published(BASE, lambda address: answers[key]) for key in (None, "draft")], [None, None])
         self.assertEqual(c.published(BASE, lambda address: answers["public"]),
                          {"a.zip": {"url": "https://example.com/a.zip", "size": 3, "sha256": "a" * 64}, "old": {"url": "https://example.com/a.zip", "size": 3, "sha256": ""}})
+
+
+class MacOS(Copy):
+    def start(self, recipe, **values):
+        return c.start_command(self.root / recipe, **values)
+
+    def test_missing_conflicting_or_mismatched_source_pins(self):
+        sources = self.root / MAC_SOURCES
+        text = sources.read_text()
+        for broken, message in ((text.replace('build = "26C62"\n', ""), "expected exactly"), (text.replace('sha256 = "4', 'sha256 = "z'), "64 hex"),
+                                (text.replace('build = "26C62"', 'build = "26C91"'), "not Apple's restore image of macOS 27.3 (26C91)"),
+                                (text.replace('version = "27.3"', 'version = "26.3"'), "not a macOS 27 version"),
+                                (text.replace("updates.cdn-apple.com", "example.com"), "not Apple's restore image"),
+                                (text.replace('builder_commit = "52786ea0', 'builder_commit = "main'), "full commit"),
+                                (text.replace("romancone/utm-cli", "example/utm-cli"), "the builder must be"),
+                                (text + 'build = "26C63"\n', "base-image/macos/sources"), (text + text[text.index("[27-"):], "base-image/macos/sources"),
+                                (text + 'notes = "x"\n', "expected exactly"), ("", "no pin"), (text.replace("[27-arm64-r1]", "[27-arm64-r2]"), "no pin for 27-arm64-r1")):
+            sources.write_text(broken)
+            self.fails(message, self.repo.check)
+        sources.write_text(text + text[text.index("[27-"):].replace("-r1]", "-r2]"))
+        self.fails("no recipe folder for macos-27-arm64-r2", self.repo.check)
+
+    def test_build_toml_holds_the_builder_pins_and_nothing_else(self):
+        build = self.root / BUILD_TOML
+        text = build.read_text()
+        for broken, message in ((text.replace('archive_binary = "mise/bin/mise"\n', ""), "expected exactly"), (text + '[restore]\nbuild = "26C62"\n', "expected exactly"),
+                                (text + '[builder]\ncommit = "x"\n', "expected exactly"), (text.replace('"mise/bin/mise"', '"/mise/bin/mise"'), "relative path"),
+                                (text.replace('"mise/bin/mise"', '"../mise"'), "relative path"), (text.replace('version = "0.14.0"', 'version = "0.14.1"'), "version 0.14.1"),
+                                (text.replace('sha256 = "9f', 'sha256 = "9g'), "64 hex"), (text.replace('commit = "043f13c29d', 'commit = "main'), "full commit"),
+                                (text + text, BUILD_TOML)):
+            build.write_text(broken)
+            self.fails(message, self.repo.check)
+
+    def test_application_pins(self):
+        for path, old, new, message in ((f"{LLAMA}/mise.toml", 'version = "13526"', 'version = "13527"', "macOS ARM64 asset of b13527"),
+                                        (f"{LLAMA}/mise.toml", 'checksum = "sha256:', 'checksum = "md5:', "sha256 checksum"),
+                                        (f"{LLAMA}/mise.toml", "arm64.tar.gz", "x64.tar.gz", "macOS ARM64 asset"),
+                                        (f"{MLX}/mise.toml", "mlx-lm==0.32.2", "mlx-lm==0.32.1", "nothing pins the upstream release 0.32.2"),
+                                        (f"{MLX}/mise.toml", 'UV_EXCLUDE_NEWER = "2026-12-25T00:00:00Z"', 'UV_EXCLUDE_NEWER = "yesterday"', "UV_EXCLUDE_NEWER"),
+                                        (f"{LLAMA}/mise.toml", "--host 127.0.0.1", "--host 0.0.0.0", "127.0.0.1 only"),
+                                        (f"{MLX}/mise.toml", "[tasks.install]\nrun = 'uv", "[tasks.install]\nrun = 'curl -O https://example.com/model && uv", "download no model"),
+                                        (f"{LLAMA}/.env.example", "MODEL_PATH=/Users/vmuser/models/model.gguf", "MODEL_PATH=", "MODEL_PATH is missing or empty"),
+                                        (f"{LLAMA}/.env.example", "PORT=8080", "LISTEN_PORT=8080", "LISTEN_PORT is not read"),
+                                        (f"{LLAMA}/mise.toml", "${METAL_SHIM:-on}", "${METAL_SHIM:-off}", "disagree about the default of METAL_SHIM"),
+                                        (f"{LLAMA}/.env.example", "METAL_SHIM=on", "METAL_SHIM=off", "disagree about the default of METAL_SHIM")):
+            self.edit(path, old, new)
+            self.fails(message, self.repo.check)
+            self.git("checkout", "-q", "--", ".")
+        (self.root / LLAMA / ".env.example").unlink()
+        self.fails(".env.example is missing", self.repo.check)
+        (self.root / MLX / ".env.example").unlink()
+        self.git("checkout", "-q", "--", LLAMA)
+        self.fails("points to .env.example, which is missing", self.repo.check)
+        self.edit(f"{MLX}/mise.toml", "; see .env.example", "")
+        self.assertEqual([a["files"] for a in self.repo.check()[1] if a["name"] == "mlx-lm"], [["mise.toml"]])
+
+    def test_llama_model_path_context_size_and_backend(self):
+        model = "@/model.gguf"
+        status, said, command = self.start(LLAMA, MODEL_PATH=model)
+        self.assertEqual((status, command[:3], said), (0, ["utm-metal-shim", "run", "bin/llama-server"], ["llama.cpp: starting through the Metal capability shim (METAL_SHIM=on)"]))
+        larger = self.start(LLAMA, MODEL_PATH=model, CONTEXT_SIZE="8192")[2]
+        at = command.index("--ctx-size") + 1
+        self.assertEqual((command[at], larger[at], command[:at], command[at + 1:]), ("4096", "8192", larger[:at], larger[at + 1:]))
+        self.assertEqual(command[command.index("--model") + 1], "model.gguf")
+        status, said, stock = self.start(LLAMA, MODEL_PATH=model, METAL_SHIM="off")
+        self.assertEqual((status, stock, said), (0, ["llama-server", *command[3:]], ["llama.cpp: stock Metal, no capability shim (METAL_SHIM=off)"]))
+        for values, message in (({"MODEL_PATH": ""}, "set MODEL_PATH"), ({"MODEL_PATH": "@/none.gguf"}, "MODEL_PATH is not a file"), ({"MODEL_PATH": "@/model"}, "MODEL_PATH is not a file"),
+                                ({"MODEL_PATH": model, "METAL_SHIM": "auto"}, "METAL_SHIM must be on or off")):
+            status, said, command = self.start(LLAMA, **values)
+            self.assertEqual((status != 0, command), (True, None))
+            self.assertIn(message, " ".join(said))
+
+    def test_mlx_starts_without_the_shim_unless_asked(self):
+        status, said, command = self.start(MLX, MODEL_PATH="@/model")
+        self.assertEqual((status, command, said), (0, ["mlx_lm.server", "--host", "127.0.0.1", "--port", "8080", "--model", "model"], ["mlx-lm: stock Metal, no capability shim (METAL_SHIM=off)"]))
+        self.assertEqual(self.start(MLX, MODEL_PATH="@/model", METAL_SHIM="on")[2][:2], ["utm-metal-shim", "run"])
+        for values, message in (({"MODEL_PATH": ""}, "set MODEL_PATH"), ({"MODEL_PATH": "@/model.gguf"}, "not an MLX model folder")):
+            status, said, command = self.start(MLX, **values)
+            self.assertEqual((status != 0, command), (True, None))
+            self.assertIn(message, " ".join(said))
+
+    def test_frozen_revisions_against_the_target_branch(self):
+        self.git("branch", "target")
+        self.repo.check("target")
+        for change, message in ((lambda: self.edit(f"{LLAMA}/.env.example", "CONTEXT_SIZE=4096", "CONTEXT_SIZE=8192"), f"{LLAMA}: this revision exists in target and was changed"),
+                                (lambda: self.edit(BUILD_TOML, "# The Metal", "# the Metal"), "base-image/macos/27/r1: this revision exists in target and was changed"),
+                                (lambda: self.edit(CLOUD_INIT, "package_upgrade: false", "package_upgrade: true"), "base-image/ubuntu/26.04/r1: this revision exists in target and was changed"),
+                                (lambda: (self.root / MLX / ".hidden").write_text("x"), f"{MLX}: this revision exists in target and was changed"),
+                                (lambda: shutil.rmtree(self.root / MLX), f"{MLX}: this revision exists in target and was removed or renamed"),
+                                (lambda: (self.root / MLX).rename(self.root / "apps/macos/mlx-lm/0.32.2-r2"), f"{MLX}: this revision exists in target and was removed or renamed"),
+                                (lambda: self.edit(MAC_SOURCES, 'sha256 = "4', 'sha256 = "5'), "the pin macos-27-arm64-r1 exists in target and was changed"),
+                                (lambda: self.edit("base-image/ubuntu/sources", "sha256:7", "sha256:8"), "the pin 26.04-arm64-r1 exists in target and was changed")):
+            change()
+            self.commit()
+            self.fails(message, self.repo.frozen, "target")
+            self.git("reset", "-q", "--hard", "target")
+        self.edit(f"{LLAMA}/.env.example", "CONTEXT_SIZE=4096", "CONTEXT_SIZE=8192")
+        self.fails("commit the changes", self.repo.check, "target")
+        self.fails("no such commit", self.repo.check, "absent")
+
+    def test_a_new_revision_and_an_application_update_leave_the_rest_as_it_was(self):
+        self.git("branch", "target")
+        bases = self.repo.bases()
+        shutil.copytree(self.root / LLAMA, self.root / "apps/macos/llama.cpp/b13526-r2")
+        self.edit("apps/macos/llama.cpp/b13526-r2/.env.example", "CONTEXT_SIZE=4096", "CONTEXT_SIZE=8192")
+        shutil.copytree(self.root / "base-image/macos/27/r1", self.root / "base-image/macos/27/r2")
+        sources = self.root / MAC_SOURCES
+        sources.write_text(sources.read_text() + sources.read_text()[sources.read_text().index("[27-"):].replace("-r1]", "-r2]"))
+        self.commit()
+        new_bases, apps, _ = self.repo.check("target")
+        self.assertEqual(([b["id"] for b in new_bases], [b for b in new_bases if b["id"] != "macos-27-arm64-r2"]), ([BASE, "macos-27-arm64-r2", MAC], bases))
+        self.assertEqual([a["path"] for a in apps if a["name"] == "llama.cpp" and a["os"] == "macos"], ["apps/macos/llama.cpp/b13526-r2", LLAMA])
+
+    def test_page_offers_no_macos_download(self):
+        page, problems = self.site(self.build())
+        ubuntu, macos = page.split(f'<h2 id="{MAC}">')
+        self.assertEqual((problems, "utm://" in ubuntu, f'href="{ZIP}"' in ubuntu), ([], True, True))
+        for absent in ("utm://", "releases/download", ".ipsw", "updates.cdn-apple.com", "Open in UTM"):
+            self.assertNotIn(absent, macos)
+        for text in ("macOS 27 ARM64 r1", "build <code>26C62</code>", "4a7db30fe135832b8955753c21722894324640f6cf772a5cb7522cda31d9cb87", "docs/build-macos.md",
+                     "utm-cli/tree/52786ea08f57c7ccd033ceca11d1064a44101781", c.sha256(self.root / BUILD_TOML), f"git -C utm-recipes checkout --detach {self.git('rev-parse', 'HEAD')}</code>",
+                     "llama.cpp b13526-r1", "mlx-lm 0.32.2-r1", "sha256:4e5908c1dcbea76e7465485be630e2799a56dab5015f1fbed447546a7f7c40d5", "mlx-lm==0.32.2",
+                     "capability shim by default", "without the capability shim by default"):
+            self.assertIn(text, macos)
+        self.assertNotIn("b13526", ubuntu)
+        self.assertNotIn("b13499", macos)
 
 
 class Upstream(Copy):
