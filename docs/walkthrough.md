@@ -1,6 +1,6 @@
 # Run an Ubuntu VM with stock UTM
 
-This guide takes you from the published image to a running VM, and then, if you want it, to llama.cpp on the GPU. You need no command-line tool from this project.
+This guide takes you from the published image to a running VM by hand. You need no command-line tool from this project. With [utm-cli](https://github.com/romancone/utm-cli#install), one command from the [catalog](https://romancone.github.io/utm-recipes/) does the same and adds an application.
 
 | You need | Notes |
 | --- | --- |
@@ -90,57 +90,7 @@ You now have a plain Ubuntu VM with Docker, Compose, Vulkan and SSH. You can sto
 
 ## 5. Optional: llama.cpp
 
-The [recipe](../apps/ubuntu/llama.cpp/b13499-r1/compose.yaml) runs the upstream llama.cpp server on the GPU. It downloads no model: you bring a GGUF file that fits in the VM's memory.
-
-On the Mac, copy the model into the VM:
-
-```bash
-scp -i ~/my-vm/key -P 2222 your-model.gguf ubuntu@127.0.0.1:
-```
-
-In the VM, put it in the model folder and fetch the recipe:
-
-```bash
-sudo install -D -m 0644 your-model.gguf /srv/models/your-model.gguf && rm your-model.gguf
-mkdir -p ~/llama && cd ~/llama
-R=https://raw.githubusercontent.com/romancone/utm-recipes/main/apps/ubuntu/llama.cpp/b13499-r1
-curl -fsSL "$R/compose.yaml" -o compose.yaml
-curl -fsSL "$R/.env.example" -o .env
-```
-
-Edit `.env`. Two values describe the model, one on each side of the mount:
-
-| Value | Meaning | Example |
-| --- | --- | --- |
-| `MODELS_DIR` | Folder in the VM. Mounted read-only at `/models` in the container. | `/srv/models` |
-| `LLAMA_MODEL` | The file as the container sees it, always under `/models`. Required. | `/models/your-model.gguf` |
-
-Start the server and ask it something:
-
-```bash
-LOG_VERBOSITY=4 docker compose up -d
-until curl -sf http://127.0.0.1:8080/health; do sleep 1; done
-curl -s http://127.0.0.1:8080/v1/chat/completions -H 'Content-Type: application/json' \
-  -d '{"messages": [{"role": "user", "content": "What is the capital of France?"}]}' | jq -r '.choices[0].message.content'
-```
-
-If the health check does not answer within a minute or two after the image is downloaded, look at `docker compose logs`.
-
-Confirm that the model runs on the GPU:
-
-```bash
-docker compose logs | grep -E 'using device|offloaded'
-```
-
-Both must hold: the device is `Virtio-GPU Venus`, and all layers are offloaded, for example `offloaded 25/25 layers to GPU`. These lines need `LOG_VERBOSITY=4`; a plain `docker compose up -d` returns to the quieter default.
-
-To change the context size, edit `CONTEXT_SIZE` in `.env` and run `docker compose up -d` again. The model stays where it is.
-
-The API listens only inside the VM and has no authentication. To use it from the Mac, open a tunnel and browse to `http://127.0.0.1:8080`:
-
-```bash
-ssh -i ~/my-vm/key -p 2222 -N -L 127.0.0.1:8080:127.0.0.1:8080 ubuntu@127.0.0.1
-```
+The application's own guide has everything from here on: [llama.cpp on Ubuntu](../apps/ubuntu/llama.cpp/README.md). It covers the model, the settings, how to connect and how to check that the GPU is used, with [utm-cli](https://github.com/romancone/utm-cli#install) in one command or by hand in a VM made with this walkthrough.
 
 ## Good to know
 

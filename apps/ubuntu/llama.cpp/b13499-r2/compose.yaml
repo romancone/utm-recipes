@@ -1,0 +1,53 @@
+# llama.cpp server on Vulkan: the ARM64 image of upstream server-vulkan-b13499, unmodified.
+# Values come from the shell or from a .env file next to this file; see .env.example.
+# COMPOSE_PROFILES chooses where the model comes from: `download` lets llama.cpp fetch MODEL_URL into the
+# instance's own cache on first start; `file` reads LLAMA_MODEL from MODELS_DIR, mounted read-only.
+name: llama-cpp
+
+x-llama: &llama
+  image: ghcr.io/ggml-org/llama.cpp@sha256:6a949aba52dc697ade078d4a6348eb5f15e1f396d226ab8e5d2a17c624a418e8
+  platform: linux/arm64
+  # Docker starts it again when the VM boots and when it fails.
+  restart: unless-stopped
+  devices:
+    # The virtual GPU of the VM. Without it the container does not start.
+    - /dev/dri/renderD128:/dev/dri/renderD128
+  ports:
+    # Loopback of the VM only: the API has no authentication.
+    - 127.0.0.1:${LLAMA_PORT:-8080}:8080
+
+x-settings: &settings
+  LLAMA_ARG_CTX_SIZE: ${CONTEXT_SIZE:-4096}
+  LLAMA_ARG_DEVICE: Vulkan0
+  LLAMA_ARG_N_GPU_LAYERS: "99"
+  LLAMA_ARG_LOG_VERBOSITY: ${LOG_VERBOSITY:-3}
+
+services:
+  llama:
+    <<: *llama
+    profiles: [download]
+    volumes:
+      # The model llama.cpp downloaded. It lives and dies with the VM.
+      - cache:/cache
+    environment:
+      <<: *settings
+      LLAMA_CACHE: /cache
+      LLAMA_ARG_MODEL_URL: ${MODEL_URL:?set MODEL_URL to the HTTPS address of a GGUF file, or set COMPOSE_PROFILES=file}
+
+  llama-file:
+    <<: *llama
+    profiles: [file]
+    volumes:
+      # Your GGUF files. The folder must exist in the VM.
+      - type: bind
+        source: ${MODELS_DIR:-/srv/models}
+        target: /models
+        read_only: true
+        bind:
+          create_host_path: false
+    environment:
+      <<: *settings
+      LLAMA_ARG_MODEL: ${LLAMA_MODEL:?set LLAMA_MODEL to a GGUF path inside the container, for example /models/model.gguf}
+
+volumes:
+  cache:
