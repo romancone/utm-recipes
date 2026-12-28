@@ -48,6 +48,10 @@ MACOS_SOURCE = {"build", "version", "url", "sha256", "builder", "builder_commit"
 BUILD_TOML = {"tools": {"mise": {"version", "url", "sha256", "archive_binary"}, "uv": {"version", "url", "sha256", "archive_binary"}},
               "metal_shim": {"repository", "commit", "path"}}
 # What a macOS application may hold, and what it must hold. Three files is the limit for every recipe.
+# The record of the combinations that were run, and what each record holds. The backend is the GPU path of the guest.
+TESTED = "docs/results/tested.toml"
+TESTED_KEYS = {"base", "base_inputs", "application", "application_files", "runtime", "backend", "evidence"}
+BACKENDS = {"ubuntu": "vulkan-venus", "macos": "metal-shim"}
 MACOS_APP_FILES = ("mise.toml", ".env.example", "uv.lock")
 MACOS_APP_REQUIRED = {"llama.cpp": ("mise.toml", ".env.example")}
 PAGE = """<!doctype html>
@@ -124,18 +128,25 @@ function command() {
   const name = $('name').value.trim() || data.name;
   const parts = ['utm-cli create ' + quote(name), '--catalog-commit ' + data.commit, '--base ' + quote($('base').value), '--app ' + quote(data.app)];
   for (const [key, value] of overrides) parts.push('--env ' + quote(key + '=' + value));
-  if (secrets.length) parts.push('--env-file secrets.env');
   for (const key of secrets) parts.push('--secret ' + key);
-  return parts.join(' \\\n  ') + '\nutm-cli start ' + quote(name);
+  // One command line: the VM is started only if it was created. A name that is taken, or any other failure of
+  // create, ends the line there, so nothing that already has this name is started.
+  return parts.join(' \\\n  ') + ' && \\\nutm-cli start ' + quote(name);
 }
 function render() {
+  // A marked setting holds no value on this page: what was typed is cleared at once and the field takes no input.
+  // Taking the mark away gives the field its default back.
+  for (const s of data.settings) {
+    const f = field(s.name), marked = secret(s.name);
+    if (marked) f.value = ''; else if (f.disabled) f.value = s.default;
+    f.disabled = marked;
+    f.placeholder = marked ? 'set in the VM, never here' : '';
+  }
   const { overrides, secrets } = state();
   $('command').textContent = command();
   $('copied').textContent = '';
-  let text = overrides.length ? 'Overrides in the command: ' + overrides.map(([k, v]) => k + '=' + v).join(', ') + '.' : 'No overrides: every setting is at its default.';
-  if (secrets.length) text += ' Secret, not in the command: ' + secrets.join(', ') + '. Write ' + secrets.map((k) => k + '=<value>').join(' and ') + ' into a file secrets.env that only you can read, next to where you run the command.';
-  $('overrides').textContent = text;
-  for (const s of data.settings) { field(s.name).disabled = secret(s.name); if (secret(s.name)) field(s.name).value = s.default; }
+  $('overrides').textContent = overrides.length ? 'Overrides in the command: ' + overrides.map(([k, v]) => k + '=' + v).join(', ') + '.' : 'No overrides: every setting is at its default.';
+  $('secrets').textContent = secrets.length ? 'Secret: ' + secrets.join(', ') + '. This page takes no value for ' + (secrets.length === 1 ? 'it' : 'them') + ' and the command carries only the name. When the VM runs, connect with utm-cli ssh <name> and set ' + (secrets.length === 1 ? 'it' : 'them') + ' there with the application\'s own tools, as the application guide says. Whoever owns the Mac can read everything in the VM, and the VM or the application may keep a credential on its disk after you entered it.' : '';
   const effective = Object.assign({}, defaults, Object.fromEntries(overrides));
   const list = $('addresses');
   list.textContent = '';
@@ -307,6 +318,14 @@ def start_command(folder, **values):
     at = next((i for i, line in enumerate(lines) if line.startswith("argv:")), None)
     said = [line.replace(tmp + "/", "") for line in (lines if at is None else lines[:at]) + r.stderr.splitlines()]
     return r.returncode, said, None if at is None else [lines[at][5:], *lines[at + 1:]]
+
+
+def base_inputs(base):
+    """What a base is made from, under the names a test record and utm-cli use for it."""
+    if base["os"] == "ubuntu":
+        return {"source_sha256": base["source"]["sha256"], "cloud_init_sha256": base["cloud_init"]["sha256"]}
+    return {"restore_build": base["source"]["build"], "restore_sha256": base["source"]["sha256"],
+            "builder_commit": base["source"]["builder_commit"], "build_config_sha256": base["build"]["sha256"]}
 
 
 class Repo:
@@ -558,6 +577,7 @@ class Repo:
                         need(pin in lines, f"{path}: a pin released in {tag} was changed")
                 else:
                     need((self.root / path).is_file() and self.git("hash-object", path).strip() == blob, f"{path}: changed since it was released in {tag}")
+        self.tested(bases, apps)
         return bases, apps, tags
 
     def release(self, base, assets):
@@ -592,21 +612,43 @@ class Repo:
         return {"url": assets[archive]["url"], "file": archive, "size": assets[archive]["size"], "sha256": assets[archive]["sha256"],
                 "manifest": assets[manifest]["url"], "builder": built["builder"]["commit"], "built": built["built_utc"]}, None
 
-    def reference_base(self, app, bases):
-        """The base an application was qualified on: the newest base of its guest whose results name the revision, or
-        else the newest base of its guest."""
+    def tested(self, bases, apps):
+        """docs/results/tested.toml: the combinations that were run, each with the exact inputs of that run. A record
+        is evidence only for the files and pins it names, so one that no longer matches the catalog is refused: a
+        recipe or a base that changed under its name was not tested, and its record goes or the run is repeated."""
+        path = self.root / TESTED
+        if not path.is_file():
+            return []
+        records = toml(path.read_text(), TESTED).get("tested", [])
+        need(isinstance(records, list) and records, f"{TESTED}: expected [[tested]] records")
+        for number, record in enumerate(records, 1):
+            where = f"{TESTED}: record {number}"
+            need(isinstance(record, dict) and set(record) == TESTED_KEYS, f"{where}: expected exactly {', '.join(sorted(TESTED_KEYS))}")
+            base = next((b for b in bases if b["id"] == record["base"]), None)
+            app = next((a for a in apps if f"{a['name']}/{a['release']}-{a['revision']}" == record["application"] and base and a["os"] == base["os"]), None)
+            need(base and app, f"{where}: {record['base']} with {record['application']} is not a base and an application of one guest in this catalog")
+            where = f"{where} ({record['application']} on {record['base']})"
+            need(record["application_files"] == app["hashes"], f"{where}: the recipe's files are not the ones recorded as tested; a changed recipe needs a new run, or the record is removed")
+            need(record["base_inputs"] == base_inputs(base), f"{where}: the base's inputs are not the ones recorded as tested")
+            need(record["runtime"] == app["runtime"] and record["backend"] == BACKENDS[base["os"]], f"{where}: expected runtime {app['runtime']} and backend {BACKENDS[base['os']]}")
+            need(isinstance(record["evidence"], str) and (self.root / record["evidence"]).is_file() and record["evidence"].startswith("docs/results/"), f"{where}: evidence must be a file under docs/results/")
+            need(sum(1 for r in records if (r.get("base"), r.get("application")) == (record["base"], record["application"])) == 1, f"{where}: recorded twice")
+        return records
+
+    def reference_base(self, app, bases, tested):
+        """The base an application was qualified on: the newest base of its guest with a record of a run of exactly
+        this revision's files, or else the newest base of its guest."""
         mine = [b for b in bases if b["os"] == app["os"]]
-        title = f"## {app['name']} {app['release']}-{app['revision']}\n"
+        identifier = f"{app['name']}/{app['release']}-{app['revision']}"
         for base in mine:
-            results = self.root / f"docs/results/{base['id']}.md"
-            if results.is_file() and title in results.read_text():
+            if any((r["base"], r["application"]) == (base["id"], identifier) for r in tested):
                 return base, True
         return mine[0], False
 
-    def parameters(self, app, bases, commit):
+    def parameters(self, app, bases, commit, tested):
         """The public launch inputs of one application revision, every value read from the pinned files: no user input,
         no secret, nothing that is not in the catalog at `commit`."""
-        base, tested = self.reference_base(app, bases)
+        base, tested = self.reference_base(app, bases, tested)
         blob, tree, raw = f"{REPOSITORY}/blob/{commit}/", f"{REPOSITORY}/tree/{commit}/", f"{RAW}/{commit}/"
         identifier = f"{app['name']}/{app['release']}-{app['revision']}"
         if base["os"] == "ubuntu":
@@ -634,10 +676,10 @@ class Repo:
             "launch": {"create": create, "start": ["utm-cli", "start", "<name>"], "override": ["--env", "KEY=VALUE"]},
         }
 
-    def app_page(self, app, family, bases, commit):
+    def app_page(self, app, family, bases, commit, tested):
         """The page of one application revision: the recipe as it is, its guide, its build inputs, its settings as a
         form, and the command that the browser writes from them. Nothing leaves the page."""
-        parameters = self.parameters(app, bases, commit)
+        parameters = self.parameters(app, bases, commit, tested)
         blob, tree = f"{REPOSITORY}/blob/{commit}/", f"{REPOSITORY}/tree/{commit}/"
         folder, application, base = self.root / app["path"], parameters["application"], parameters["reference_base"]
         mine = [b for b in bases if b["os"] == app["os"]]
@@ -665,14 +707,16 @@ class Repo:
 <tr><th><label for="name">VM name</label></th><td><input id="name" value="{data["name"]}" autocomplete="off" spellcheck="false"></td></tr>
 </table>
 <h3>Settings</h3>
-<p>The values are the defaults of this revision's <code>.env.example</code>. Change one and it is added to the command; set it back and it is removed. Tick <em>secret</em> for a value that must not appear in a command: it is left out, and the command reads it from a file that you write yourself.</p>
+<p>The values are the defaults of this revision's <code>.env.example</code>. Change one and it is added to the command; set it back and it is removed.</p>
+<p>The defaults need no credential. Never type a credential here. Tick <em>secret</em> for a setting whose value would be one: its field is cleared and takes no input, and the command carries only its name. You set the value yourself inside the VM over SSH; the application guide has the steps. Neither this page nor utm-cli stores or delivers a secret.</p>
 <table id="settings">{rows}</table>
 <h3>Command</h3>
 <pre id="command"></pre>
 <p><button type="button" id="copy">Copy</button> <span id="copied" role="status"></span></p>
 <p id="overrides"></p>
+<p id="secrets" role="status"></p>
 <ul id="addresses"></ul>
-<p>Needs utm-cli {CLI_VERSION} or later: {link(CLI_INSTALL, "install utm-cli")}. The first command makes the VM, the second starts it, lets the application fetch what it needs and prints the addresses. The disk belongs to the VM: removing or replacing the VM deletes it, downloaded models included.</p>
+<p>Needs utm-cli {CLI_VERSION} or later: {link(CLI_INSTALL, "install utm-cli")}. The first command makes the VM; only if that succeeds does the second start it, let the application fetch what it needs and print the addresses. A name that is already taken stops the line at the first command. The disk belongs to the VM: removing or replacing the VM deletes it, downloaded models included.</p>
 <h2>Recipe</h2>
 <p>Catalog commit <code>{commit}</code>, path <code>{html.escape(app["path"])}</code>, run by {html.escape(app["runtime"])}.</p>
 {files}
@@ -692,12 +736,13 @@ class Repo:
         """The files of the site by path, and the releases that could not be offered. `assets_of` returns the assets of a
         tag, or None."""
         bases, apps, _ = self.check()
+        tested = self.tested(bases, apps)
         commit, sections, problems = self.git("rev-parse", "HEAD").strip(), [], []
         blob, tree = f"{REPOSITORY}/blob/{commit}/", f"{REPOSITORY}/tree/{commit}/"
         files, listing = {}, []
         for app in apps:
             family = [a for a in apps if (a["os"], a["name"]) == (app["os"], app["name"])]
-            page, parameters = self.app_page(app, family, bases, commit)
+            page, parameters = self.app_page(app, family, bases, commit, tested)
             files[app["path"] + "/index.html"] = page
             files[app["path"] + "/parameters.json"] = json.dumps(parameters, indent=2) + "\n"
             guide = (self.root / f"apps/{app['os']}/{app['name']}/README.md").read_text()

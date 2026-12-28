@@ -48,8 +48,16 @@ Settings are fixed when the VM is created: `utm-cli create ... --env PORT=8081`.
 The server listens on the VM's loopback address only and has no authentication. `utm-cli start` forwards it to the Mac's loopback address and prints the address:
 
 ```
-API        http://127.0.0.1:8080/v1  ready: answers (HTTP 404)
+API        http://127.0.0.1:8080/v1  reachable: not verified: HTTP 404 at /v1 is no working answer, ...
 ```
+
+`reachable` means the address answered and nothing shows that it works: `/v1` is the base address for clients, and the server answers 404 to a plain request there whether or not a model is loaded. `verified` means a request succeeded that succeeds only on a working interface. utm-cli knows no application, so the request that proves the API is named by you:
+
+```sh
+utm-cli start mlx --check API=/models
+```
+
+It asks `/v1/models`, which answers 200 once the server serves. The check is kept for `restart`, `status` and `replace`; `utm-cli replace` keeps a new VM only when every interface is verified, so it needs this check. A request that returns text, as below, is still the only proof that the model answers.
 
 On first start the address answers once the environment is installed. MLX LM fetches and loads the model when it is first asked, so the first request takes as long as the download; later requests are immediate. If port 8080 is in use on the Mac, another is taken and printed; `utm-cli start mlx --port 8080=18080` fixes one.
 

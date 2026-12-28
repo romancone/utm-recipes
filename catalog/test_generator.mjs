@@ -26,7 +26,8 @@ Object.defineProperty(el('addresses'), 'textContent', { set(v) { this.children =
 const set = (k, v) => { el('k:' + k).value = v; el('k:' + k).listeners.input(); };
 const mark = (k, on) => { el('s:' + k).checked = on; el('s:' + k).listeners.input(); };
 const steps = JSON.parse(process.argv[4] || '[]'), out = [];
-const snapshot = () => ({ command: el('command').textContent, overrides: el('overrides').textContent, addresses: el('addresses').children.map((c) => c.textContent) });
+const snapshot = () => ({ command: el('command').textContent, overrides: el('overrides').textContent, secrets: el('secrets').textContent, addresses: el('addresses').children.map((c) => c.textContent),
+  values: Object.fromEntries(parsed.settings.map((s) => [s.name, el('k:' + s.name).value])), disabled: parsed.settings.filter((s) => el('k:' + s.name).disabled).map((s) => s.name) });
 out.push(snapshot());
 for (const [verb, key, value] of steps) {
   if (verb === 'set') set(key, value); else if (verb === 'secret') mark(key, value); else if (verb === 'reset') el('r:' + key).listeners.click();

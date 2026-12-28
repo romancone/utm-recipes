@@ -35,6 +35,30 @@ utm-cli put llama ~/models/model.gguf /Users/vmuser/models/model.gguf
 
 A `MODEL_PATH` that is not a file in the VM, and no model at all, each stop the start with a message.
 
+## A model that needs a credential
+
+The default model is public and needs none. For a gated or private model, download the file yourself inside the VM with your credential and run it as your own file. Never put a credential into a setting, a command or the catalog page.
+
+```sh
+utm-cli create llama --base macos-27-arm64-r1 --app llama.cpp/b13526-r2 --env MODEL_PATH=/Users/vmuser/models/model.gguf
+utm-cli start llama --no-app
+utm-cli ssh llama
+```
+
+In the VM:
+
+```sh
+mkdir -p ~/models
+read -rs TOKEN    # paste the token and press Return: it is not shown and not written to the shell history
+curl -fL -H "Authorization: Bearer $TOKEN" -o ~/models/model.gguf "https://huggingface.co/<owner>/<repository>/resolve/<commit>/<file>.gguf"
+unset TOKEN
+exit
+```
+
+Then `utm-cli start llama` starts the server with that file. The token is used for the one download and these steps store it nowhere; the model file stays in the VM.
+
+The owner of the Mac can read everything in the VM. The VM keeps what you put on its disk until the VM is removed, and a replacement VM starts without it: repeat these steps there. utm-cli and the catalog page take no credential and deliver none; `--secret NAME` only records that a variable is one you set in the VM, and a value given for it is refused.
+
 ## Settings
 
 | Setting | Default | Meaning |
@@ -53,9 +77,17 @@ Settings are fixed when the VM is created: `utm-cli create ... --env CONTEXT_SIZ
 The server listens on the VM's loopback address only and has no authentication. `utm-cli start` forwards it to the Mac's loopback address and prints the addresses:
 
 ```
-API        http://127.0.0.1:8080/v1  ready: answers (HTTP 404)
-WEB_UI     http://127.0.0.1:8080/  ready: answers (HTTP 200)
+API        http://127.0.0.1:8080/v1  reachable: not verified: HTTP 404 at /v1 is no working answer, ...
+WEB_UI     http://127.0.0.1:8080/  verified: answers (HTTP 200 at /)
 ```
+
+`reachable` means the address answered and nothing shows that it works: `/v1` is the base address for clients, and the server answers 404 to a plain request there whether or not a model is loaded. `verified` means a request succeeded that succeeds only on a working interface. utm-cli knows no application, so the request that proves the API is named by you:
+
+```sh
+utm-cli start llama --check API=/models
+```
+
+It asks `/v1/models`, which answers 200 once the server serves. The check is kept for `restart`, `status` and `replace`; `utm-cli replace` keeps a new VM only when every interface is verified, so it needs this check. A request that returns text, as below, is still the only proof that the model answers.
 
 On first start the address answers once the model is downloaded and loaded. If port 8080 is in use on the Mac, another is taken and printed; `utm-cli start llama --port 8080=18080` fixes one.
 

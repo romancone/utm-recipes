@@ -6,6 +6,7 @@ nothing of macOS.
 """
 import hashlib
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -52,6 +53,11 @@ class Copy(unittest.TestCase):
         text = (self.root / path).read_text()
         self.assertIn(old, text)
         (self.root / path).write_text(text.replace(old, new, 1))
+
+    def untested(self, name):
+        """Removes the records of an application or a base: what a test changes is not what was run."""
+        blocks = (self.root / c.TESTED).read_text().split("\n[[tested]]\n")
+        (self.root / c.TESTED).write_text("\n[[tested]]\n".join(b for b in blocks if f'= "{name}"\n' not in b))
 
     def fails(self, text, call, *args, **kwargs):
         with self.assertRaises(c.CatalogError) as raised:
@@ -182,6 +188,7 @@ class Page(Copy):
     def test_recipe_changed_after_the_build(self):
         assets = self.build()
         self.edit(CLOUD_INIT, "package_upgrade: false", "package_upgrade: true")
+        self.untested(BASE)
         self.commit()
         page, problems = self.site(assets)
         self.assertIn("cloud-init document", problems[0])
@@ -190,6 +197,7 @@ class Page(Copy):
     def test_app_change_keeps_the_base(self):
         assets, before = self.build(), self.repo.bases()
         self.edit(f"{RECIPE}/.env.example", "CONTEXT_SIZE=4096", "CONTEXT_SIZE=8192")
+        self.untested("llama.cpp/b13499-r1")
         self.commit()
         self.assertEqual(self.repo.bases(), before)
         page, problems = self.site(assets)
@@ -267,6 +275,7 @@ class MacOS(Copy):
         self.git("checkout", "-q", "--", LLAMA)
         self.fails("points to .env.example, which is missing", self.repo.check)
         self.edit(f"{MLX}/mise.toml", "; see .env.example", "")
+        self.untested("mlx-lm/0.32.2-r1")
         self.assertEqual([a["files"] for a in self.repo.check()[1] if a["path"] == MLX], [["mise.toml"]])
 
     def test_llama_model_path_context_size_and_backend(self):
@@ -526,6 +535,7 @@ class ApplicationPages(Copy):
         self.assertEqual((mac["restore_image"]["build"], mac["builder"]["commit"], mac["build_toml"]["sha256"]), ("26C62", "52786ea08f57c7ccd033ceca11d1064a44101781", c.sha256(self.root / BUILD_TOML)))
         # A changed default shows in the next export; the export is never written into the repository.
         self.edit(f"{RECIPE2}/.env.example", "CONTEXT_SIZE=4096", "CONTEXT_SIZE=8192")
+        self.untested("llama.cpp/b13499-r2")
         self.commit()
         settings = {s["name"]: s["default"] for s in json.loads(self.files()[0][f"{RECIPE2}/parameters.json"])["application"]["settings"]}
         self.assertEqual(settings["CONTEXT_SIZE"], "8192")
@@ -547,30 +557,97 @@ class ApplicationPages(Copy):
 
         quoted = "it's 8k $HOME"
         seen = run(RECIPE2, BASE, [["set", "LLAMA_PORT", "9090"], ["set", "CONTEXT_SIZE", quoted], ["reset", "CONTEXT_SIZE"], ["set", "LLAMA_PORT", "8080"],
-                                   ["set", "MODEL_URL", "https://example.com/dummy-secret-token.gguf"], ["secret", "MODEL_URL", True], ["name", "my vm"]])
+                                   ["set", "MODEL_URL", "https://example.com/dummy-secret-token.gguf"], ["secret", "MODEL_URL", True], ["name", "my vm"], ["secret", "MODEL_URL", False]])
         states = seen["states"]
         head = f"utm-cli create llama-cpp \\\n  --catalog-commit {commit} \\\n  --base {BASE} \\\n  --app llama.cpp/b13499-r2"
-        self.assertEqual(states[0]["command"], head + "\nutm-cli start llama-cpp")
+        start = " && \\\nutm-cli start llama-cpp"
+        self.assertEqual(states[0]["command"], head + start)
         self.assertEqual(states[0]["addresses"][0].split(" on this")[0], "API: http://127.0.0.1:8080/v1")
-        self.assertEqual(states[1]["command"], head + " \\\n  --env LLAMA_PORT=9090\nutm-cli start llama-cpp")
+        self.assertEqual(states[1]["command"], head + " \\\n  --env LLAMA_PORT=9090" + start)
         self.assertIn("forwarded to port 9090 in the VM", states[1]["addresses"][0])
         self.assertIn("--env 'CONTEXT_SIZE=it'\\''s 8k $HOME' \\\n  --env LLAMA_PORT=9090", states[2]["command"])
         self.assertEqual(subprocess.run(["sh", "-c", "printf %s " + states[2]["command"].split("--env ")[1].rstrip(" \\\n")], capture_output=True, text=True).stdout, "CONTEXT_SIZE=" + quoted)
         self.assertEqual((states[3]["command"], states[4]["command"]), (states[1]["command"], states[0]["command"]))      # cleared values leave the command
         self.assertIn("dummy-secret-token", states[5]["command"])
-        # Marked as secret: the value is gone from the command, the summary and the clipboard, and the key is named.
-        for text in (states[6]["command"], states[6]["overrides"], states[7]["command"], seen["clipboard"]):
-            self.assertNotIn("dummy-secret-token", text)
-        self.assertIn("--env-file secrets.env \\\n  --secret MODEL_URL", states[6]["command"])
-        self.assertEqual((seen["clipboard"], seen["copied"]), (states[7]["command"], "Copied."))
-        self.assertTrue(seen["clipboard"].startswith("utm-cli create 'my vm' ") and seen["clipboard"].endswith("utm-cli start 'my vm'"))
+        # Marked as secret after it was edited: the value is cleared from the field at once and is nowhere on the page,
+        # in the command or on the clipboard. Only the name and the mark remain, with where the value is set instead.
+        default = states[0]["values"]["MODEL_URL"]
+        for state in (states[6], states[7]):
+            self.assertEqual((state["values"]["MODEL_URL"], state["disabled"]), ("", ["MODEL_URL"]))
+            for text in (state["command"], state["overrides"], state["secrets"], json.dumps(state["values"])):
+                self.assertNotIn("dummy-secret-token", text)
+            self.assertNotIn(default, state["command"])
+        self.assertNotIn("dummy-secret-token", seen["clipboard"])
+        self.assertIn(" \\\n  --secret MODEL_URL && \\\nutm-cli start", states[6]["command"])
+        for text in (states[6]["command"], seen["clipboard"]):
+            self.assertNotIn("--env-file", text)
+            self.assertNotIn("secrets.env", text)
+        self.assertTrue(states[6]["secrets"].startswith("Secret: MODEL_URL. This page takes no value"))
+        for phrase in ("utm-cli ssh", "application guide", "owns the Mac", "may keep a credential"):
+            self.assertIn(phrase, states[6]["secrets"])
+        # The mark taken away: the field has its default again, not what was typed before.
+        self.assertEqual((states[8]["values"]["MODEL_URL"], states[8]["disabled"], states[8]["secrets"]), (default, [], ""))
+        self.assertEqual((seen["clipboard"], seen["copied"]), (states[8]["command"], "Copied."))
+        self.assertTrue(seen["clipboard"].startswith("utm-cli create 'my vm' ") and seen["clipboard"].endswith("&& \\\nutm-cli start 'my vm'"))
         for text in (seen["clipboard"], *(s["command"] for s in states)):
             self.assertNotIn("UTM_VAR", text)
+        page_text = files[f"{RECIPE2}/index.html"]
+        self.assertIn("Never type a credential here", page_text)
+        self.assertNotIn("secrets.env", page_text)
+        # The copied line starts the VM only if it was created: with a create that fails, as for a name that is taken, start never runs.
+        log = self.tmp / "calls"
+        for status, expected in ((1, ["create"]), (0, ["create", "start"])):
+            log.write_text("")
+            fake = self.tmp / "bin"
+            fake.mkdir(exist_ok=True)
+            (fake / "utm-cli").write_text(f'#!/bin/sh\necho "$1" >> "{log}"\n[ "$1" != create ] || exit {status}\n')
+            (fake / "utm-cli").chmod(0o755)
+            r = subprocess.run(["sh", "-c", seen["clipboard"] + "\n"], capture_output=True, text=True, env={**os.environ, "PATH": f"{fake}:{os.environ['PATH']}"})
+            self.assertEqual((log.read_text().split(), r.returncode), (expected, status), r.stderr)
         # Another revision is another page with its own data: nothing of this one is in it.
         other = run(RECIPE, BASE, [])
-        self.assertEqual(other["states"][0]["command"], head.replace("b13499-r2", "b13499-r1") + "\nutm-cli start llama-cpp")
+        self.assertEqual(other["states"][0]["command"], head.replace("b13499-r2", "b13499-r1") + start)
         mlx = run(MLX2, MAC, [["set", "PORT", "8081"]])
         self.assertIn(f"--base {MAC} \\\n  --app mlx-lm/0.32.2-r2 \\\n  --env PORT=8081", mlx["clipboard"])
+
+
+class TestedCombinations(Copy):
+    def records(self):
+        bases, apps = self.repo.bases(), self.repo.apps()
+        return self.repo.tested(bases, apps), bases, apps
+
+    def test_every_record_names_the_exact_files_and_pins_of_the_tree(self):
+        records, bases, apps = self.records()
+        self.assertEqual(sorted((r["base"], r["application"]) for r in records),
+                         sorted((b["id"], f"{a['name']}/{a['release']}-{a['revision']}") for b in bases for a in apps if a["os"] == b["os"]))
+        for r in records:
+            app = next(a for a in apps if f"{a['name']}/{a['release']}-{a['revision']}" == r["application"] and r["base"].startswith(a["os"]))
+            self.assertEqual(r["application_files"], {name: c.sha256(self.root / app["path"] / name) for name in app["files"]})
+        self.repo.check()
+
+    def test_a_recipe_changed_under_its_name_is_no_longer_recorded_as_tested(self):
+        self.edit(f"{RECIPE2}/.env.example", "CONTEXT_SIZE=4096", "CONTEXT_SIZE=8192")
+        self.fails("the recipe's files are not the ones recorded as tested", self.repo.check)
+        # Without its record the revision is simply untested, and its page says so.
+        self.untested("llama.cpp/b13499-r2")
+        self.repo.check()
+        self.commit()
+        files, _ = self.files()
+        self.assertEqual(json.loads(files[f"{RECIPE2}/parameters.json"])["reference_base"]["tested_with_this_application"], False)
+        self.assertIn("no published test on it yet", files[f"{RECIPE2}/index.html"])
+        self.assertEqual(json.loads(files[f"{RECIPE}/parameters.json"])["reference_base"]["tested_with_this_application"], True)
+
+    def test_a_record_with_other_base_inputs_another_runtime_or_no_evidence_is_refused(self):
+        original = (self.root / c.TESTED).read_text()
+        pin = self.repo.sources()[BASE]["sha256"]
+        for old, new, message in ((pin, "0" * 64, "the base's inputs are not the ones recorded"), ('runtime = "mise"', 'runtime = "Docker Compose"', "expected runtime mise"),
+                                  ('backend = "vulkan-venus"', 'backend = "metal-shim"', "backend vulkan-venus"), ("docs/results/ubuntu-26.04-arm64-r1.md", "docs/results/none.md", "evidence must be a file"),
+                                  ('evidence = "docs/results/macos-27-arm64-r1.md"\n', "", "expected exactly"), ('application = "mlx-lm/0.32.2-r2"', 'application = "mlx-lm/9.9.9-r1"', "is not a base and an application")):
+            self.assertIn(old, original)
+            (self.root / c.TESTED).write_text(original.replace(old, new, 1))
+            self.fails(message, self.repo.check)
+        (self.root / c.TESTED).write_text(original + original.split("\n[[tested]]\n", 1)[1].join(["\n[[tested]]\n", ""]))
+        self.fails("recorded twice", self.repo.check)
 
 
 class Upstream(Copy):
