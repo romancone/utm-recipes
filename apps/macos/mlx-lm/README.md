@@ -32,6 +32,27 @@ Copy the folder into the VM with `scp -r`, as shown under "By hand" below, for e
 
 A `MODEL_PATH` without a `config.json`, and no model at all, each stop the start with a message.
 
+## A model that needs a credential
+
+The default model is public and needs none. For a gated or private repository, log in to Hugging Face inside the VM with the tool that MLX LM is installed with. Never put a token into a setting, a command or the catalog page.
+
+```sh
+utm-cli create mlx --base macos-27-arm64-r1 --app mlx-lm/0.32.2-r2 --env MODEL=<owner>/<repository>
+utm-cli start mlx
+utm-cli ssh mlx
+```
+
+In the VM:
+
+```sh
+~/.local/share/uv/tools/mlx-lm/bin/hf auth login
+exit
+```
+
+`hf auth login` asks for the token without showing it and keeps it in `~/.cache/huggingface/token` in the VM. MLX LM reads it from there when it fetches the model on the first request; until you have logged in, a request for a gated model fails and the server stays up. `hf auth logout` removes the token.
+
+The owner of the Mac can read everything in the VM. The VM keeps what you put on its disk until the VM is removed, and a replacement VM starts without it: repeat these steps there. utm-cli and the catalog page take no credential and deliver none; `--secret NAME` only records that a variable is one you set in the VM, and a value given for it is refused.
+
 ## Settings
 
 | Setting | Default | Meaning |
@@ -57,7 +78,7 @@ API        http://127.0.0.1:8080/v1  reachable: not verified: HTTP 404 at /v1 is
 utm-cli start mlx --check API=/models
 ```
 
-It asks `/v1/models`, which answers 200 once the server serves. The check is kept for `restart`, `status` and `replace`; `utm-cli replace` keeps a new VM only when every interface is verified, so it needs this check. A request that returns text, as below, is still the only proof that the model answers.
+It asks `/v1/models`, which answers 200 once the server serves; MLX LM loads the model only when it is first asked, so this check does not show that the model is there. The check is kept for `restart`, `status` and `replace`; `utm-cli replace` keeps a new VM only when every interface is verified, so it needs this check. A request that returns text, as below, is still the only proof that the model answers.
 
 On first start the address answers once the environment is installed. MLX LM fetches and loads the model when it is first asked, so the first request takes as long as the download; later requests are immediate. If port 8080 is in use on the Mac, another is taken and printed; `utm-cli start mlx --port 8080=18080` fixes one.
 
@@ -109,7 +130,7 @@ The recipe installs no notebook server and no kernel. From a notebook, use the H
 ## Check that it works
 
 - A request as above returns text: that is the check that counts.
-- The GPU: MLX has no CPU path for inference, and `utm-cli bench` records the Mac's GPU load during the requests.
+- The GPU: `utm-cli bench` records the Mac's GPU load during the requests, and reports the backend as unverified because MLX LM logs nothing about it. In the VM, `vmmap --summary $(pgrep -f mlx_lm.server)` shows the server's GPU memory in the line `IOAccelerator (graphics)`: about the size of the model once it is loaded.
 - After `utm-cli restart mlx` the same request works again without a new download.
 
 Measured results for exact revisions and bases are in [docs/results](../../../docs/results/). Shared steps are in the [walkthrough](../../../docs/walkthrough.md).

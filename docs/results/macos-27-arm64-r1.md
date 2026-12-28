@@ -126,6 +126,8 @@ The request was "Explain in three sentences why the sky is blue.", 128 tokens at
 | GPU, first boot and after restart | Log: `utm-metal-shim: on`, `using device MTL0 (Apple Paravirtual device)`, `offloaded 25/25 layers to GPU`; the serving process has the capability shim loaded; the shim's probe reports `supports_family=true`. The Mac's GPU was 93% and 94% busy on average |
 | Another model: `MODEL_URL` of `Qwen3.5-2B-Q3_K_M.gguf`, as a replacement | Downloaded and served; `CONTEXT_SIZE=8192` carried over; median 59.5 tokens per second |
 
+Later check on the same day with utm-cli at `afd0e90647d323b7dca4a5dc8af403b566ed2551`, from the page's command: `API` is `reachable`, not verified, at `/v1` (404) and `verified` with `--check API=/models`; `WEB_UI` is `verified`. A chat request returned 64 tokens at 57.3 tokens per second, and the chat page loaded with the model's name in the data it reads. The measurements above were not repeated.
+
 Not tested with this revision: `MODEL_PATH` with your own file in a running VM (the start task's handling of it is checked without a VM), `METAL_SHIM=off`, less than 6144 MiB.
 
 ## mlx-lm 0.32.2-r2
@@ -144,9 +146,11 @@ The same request gave 23 prompt tokens and 100 generated tokens. MLX LM reports 
 | --- | --- |
 | Create and start with the defaults | No file supplied, no model chosen. 96 s from the command to the API answering |
 | First boot | The first request took 25.3 s: MLX LM fetched and loaded the model when it was first asked. Five more: 67.8, 68.2, 70.6, 69.9, 66.0 tokens per second; median 68.2 |
-| After `utm-cli restart` | The same VM and model cache, no second download. Median of five requests after the first 66.1 tokens per second |
-| GPU, first boot and after restart | The application's log does not say where it computes, so the benchmark reports the backend as unverified. Apart from it: MLX's default device in the application's own environment is `Device(gpu, 0)` with Metal available, and the Mac's GPU was 89% and 90% busy on average during the requests |
+| After `utm-cli restart` | The same VM and model cache, no second download. Median of five requests after the first 66.1 tokens per second. In a second run of this check the first request after the restart took 2.7 s (the model is read from the VM's cache) and the median of the next five was 63.7 |
+| GPU, first boot and after restart | The application's log does not say where it computes, so `utm-cli bench` reports the backend as unverified; that report is unchanged. The evidence is of the workload itself, on both boots of the second run: the server process holds 1.1 GB of GPU memory (`IOAccelerator (graphics)` in `vmmap --summary` of the `mlx_lm.server` process, about the size of the loaded model), MLX's default device in the application's own environment is `Device(gpu, 0)` on `Apple Paravirtual device` with Metal available, and the Mac's GPU was 89% busy on average (median 90%) during the warm requests on each boot |
 | Another model, port and a variable of your own, as a replacement: `MODEL=mlx-community/Qwen3.5-2B-6bit`, `PORT=8081`, `OMP_NUM_THREADS=2` | All three in the application's `.env` and in the server's process; the forward goes to port 8081; median 51.1 tokens per second |
+| The interface as `utm-cli start` reports it | `API` is `reachable`, not verified, at its own address (`/v1` answers 404 to a plain request); with `--check API=/models` it is `verified`. `/v1/models` answers before the model is loaded, so the request above is what shows the model |
+| Second run | On the same day with the same recipe files and base and utm-cli at `afd0e90647d323b7dca4a5dc8af403b566ed2551`: first request on first boot 22.0 s, median of five more 66.7 tokens per second |
 | A separate client with OpenSSH alone | With the access profile of the VM: start through the control endpoint, forward port 8081, the same request answered at `http://127.0.0.1:8081/v1`, a shell and a status request at the same time, stop. The client was this Mac over its loopback address, not a second computer |
 
 Not tested with this revision: `MODEL_PATH` with your own folder in a running VM, `METAL_SHIM=on`, less than 6144 MiB, the time of the first request on a slow link.

@@ -67,9 +67,25 @@ The request was "Explain in three sentences why the sky is blue.", 128 tokens at
 | 4096 MiB of memory | Starts and answers; median 55.4 tokens per second |
 | Your own file: `COMPOSE_PROFILES=file`, `LLAMA_MODEL=/models/own.gguf` | Without `/srv/models`: refused by Docker, the folder is not created, the VM and SSH stay up. With the folder and no file: llama.cpp exits with `failed to load model`. With the file: answers, median 57.2 tokens per second; the mount is read-only and no volume is created |
 | A model address that does not exist, as a replacement | The replacement is removed after 90 s without an answer; the original VM runs again |
-| Replacement with other settings | A new VM with a new identity; the old one is removed only after the new one answers. An environment file, an individual override on top of it and a setting put back to its default all arrive as given, and stay after restart |
+| Replacement with other settings | A new VM with a new identity; the old one is removed only after the new one answers (since the later checks below: only after every interface is verified). An environment file, an individual override on top of it and a setting put back to its default all arrive as given, and stay after restart |
 
-Not tested: other models than the two named, other context sizes, a slow or interrupted download, more than one request at a time.
+Later checks on the same day, with the same recipe files and base and utm-cli at `afd0e90647d323b7dca4a5dc8af403b566ed2551`. They cover what changed in the tool; the measurements above were not repeated.
+
+| Check | Result |
+| --- | --- |
+| The interfaces as `utm-cli start` reports them | On first boot `API` is `reachable`, not verified: its address `/v1` answers 404 to a plain request. `WEB_UI` is `verified` at HTTP 200. With `--check API=/models` the API is `verified`; with a check that answers 404 it is `failing` and `start` ends with an error |
+| Useful result through both interfaces | A chat request returned 64 tokens at 46.0 tokens per second; the chat page loaded, and the data it reads (`/props`) named the model and the context of 8192 that was set |
+| Replacement whose API is only reached | Refused after the new VM had started: it was stopped and removed, and the original ran again with its settings |
+| Replacement with the check | The new VM was kept only after both interfaces were verified; then the old one was removed. Context 4096 as asked; a request answered at 45.5 tokens per second |
+| Autostart off, application started by hand in the VM, then `sudo systemctl reboot` in the VM | Both services have the restart policy `no`. After the reboot Docker is active, the container is `exited`, nothing listens on port 8080. No manual stop was needed |
+| A VM with a drive attached in UTM after its creation | `replace` refuses before anything is made and names the drive |
+| One client port for two guest ports | Refused with both ports named; nothing started |
+| A marked secret | `--secret NAME` with a value in `--env` or in `--env-file` is refused. With the mark alone the name is shown, and no value is in the VM's record on the Mac, in the application's `.env` in the VM or in the container |
+| The page's command for a name that is taken, and for a base that does not exist | `create` fails and `start` does not run: the VM that has the name stayed stopped |
+| The same revision name with one default changed, and a local folder | Announced as untested; the unchanged files are announced as tested by their record |
+| A model that needs a credential, by the guide, with a dummy token | The download in the VM ran with the token on standard input; nothing of the token was left in the VM or on the Mac |
+
+Not tested: other models than the two named, other context sizes, a slow or interrupted download, more than one request at a time, a real gated model.
 
 ## Portable checks
 
