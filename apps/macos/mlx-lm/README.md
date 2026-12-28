@@ -1,0 +1,105 @@
+# MLX LM on macOS
+
+The MLX LM server in a macOS VM, on the GPU of the Mac through Metal: an OpenAI-compatible HTTP API for models in MLX format.
+
+It is the unmodified `mlx-lm` package from PyPI, installed by the base's uv into its own environment and started by the macOS base at login. Its Python version, `mlx` and `mlx-lm` are pinned exactly; its other dependencies are fixed by a date after which nothing newer is taken. Revisions are folders next to this guide.
+
+| Revision | Model | Starts with the defaults |
+| --- | --- | --- |
+| `0.32.2-r2` | MLX LM downloads a default model on first start; your own model folder is an option | Yes |
+| `0.32.2-r1` | your own MLX model folder, copied into the VM | No, `MODEL_PATH` must name your folder |
+
+The pages of the [catalog](https://romancone.github.io/utm-recipes/) show each revision in full and write the command for it. The macOS base is built on your own Mac: see [Build the macOS image](../../../docs/build-macos.md).
+
+## Requirements
+
+| | Minimum | Recommended |
+| --- | --- | --- |
+| Mac | Apple Silicon, 16 GB | Apple Silicon, 24 GB or more |
+| VM with the default model of `0.32.2-r2` | 4 cores, 6144 MiB, 4 GB of free disk in the VM | 4 cores, 8192 MiB |
+
+A macOS guest itself uses about 3 GB of memory. The application's environment is about 1 GB on disk. The default model is 1.7 GB and was run in a 6144 MiB VM. A larger model needs more; these figures are what was run, not a rule for other models.
+
+MLX works on stock Metal in the VM, so the capability shim is off by default (`METAL_SHIM=off`). With `METAL_SHIM=on` the server is started through the base's shim, which refuses to start it if the shim is missing or its probe fails.
+
+## Model
+
+**`0.32.2-r2`, default.** `MODEL` is a Hugging Face repository of a model in MLX format. MLX LM downloads it on first start into its cache in the VM (`~/.cache/huggingface`) and reads it from there afterwards. The default is `mlx-community/Qwen3.5-2B-4bit`: Qwen3.5-2B in 4-bit MLX format, published under Apache-2.0. MLX LM takes the repository's current files; it has no setting for one commit of a repository, so this default is not pinned to exact bytes. To use another model, set `MODEL` to another repository. The cache is on the VM's disk: a new VM downloads the model again.
+
+**Your own folder.** Set `MODEL_PATH` to a model folder in the VM (`config.json`, tokenizer files and weights), in `0.32.2-r2` or `0.32.2-r1`; nothing is downloaded then.
+
+Copy the folder into the VM with `scp -r`, as shown under "By hand" below, for example to `/Users/vmuser/models/model`.
+
+A `MODEL_PATH` without a `config.json`, and no model at all, each stop the start with a message.
+
+## Settings
+
+| Setting | Default | Meaning |
+| --- | --- | --- |
+| `MODEL` (`r2`) | `mlx-community/Qwen3.5-2B-4bit` | Hugging Face repository to download on first start |
+| `MODEL_PATH` | empty in `r2` | Your own model folder in the VM; replaces the download |
+| `PORT` | `8080` | Port on the VM's loopback address |
+| `METAL_SHIM` | `off` | `on`: start through the base's capability shim |
+
+Settings are fixed when the VM is created: `utm-cli create ... --env PORT=8081`. A VM with other settings is a new VM: `utm-cli replace mlx --as mlx2 --env MODEL=<repository>`. mise hands every variable of the environment file to the server, so a variable of your own is accepted too.
+
+## Connect
+
+The server listens on the VM's loopback address only and has no authentication. `utm-cli start` forwards it to the Mac's loopback address and prints the address:
+
+```
+API        http://127.0.0.1:8080/v1  ready: answers (HTTP 404)
+```
+
+On first start the address answers once the environment is installed and the model is downloaded. If port 8080 is in use on the Mac, another is taken and printed; `utm-cli start mlx --port 8080=18080` fixes one.
+
+```sh
+curl -s http://127.0.0.1:8080/v1/chat/completions -H 'Content-Type: application/json' \
+  -d '{"messages":[{"role":"user","content":"What is the capital of France? One word."}],"max_tokens":64}'
+```
+
+The answer is JSON with the text in `choices[0].message.content` and the token counts in `usage`. There is no chat page: MLX LM serves the API only. From another computer, use an access profile ([remote access](https://github.com/romancone/utm-cli/blob/main/docs/remote-access.md)).
+
+## By hand, without `create --app`
+
+For a VM made with `utm-cli copy create`, as in [Build the macOS image](../../../docs/build-macos.md), with your own model and revision `0.32.2-r1`.
+
+Copy the recipe and your model into the VM. `copy list` shows the VM's address in its last column; the VM's key is in `~/utm-data/instances/my-mac`:
+
+```bash
+vm=$(utm-cli/.build/release/utm-cli copy list | awk -F'\t' '$1 == "my-mac" {print $5}')
+to_vm() { scp -r -i ~/utm-data/instances/my-mac/key -o IdentitiesOnly=yes -o UserKnownHostsFile=~/utm-data/instances/my-mac/known_hosts "$@"; }
+utm-cli/.build/release/utm-cli copy ssh my-mac 'mkdir -p ~/models'
+to_vm utm-recipes/apps/macos/mlx-lm/0.32.2-r1 "vmuser@${vm}:mlx-lm"
+to_vm ~/Downloads/model "vmuser@${vm}:models/"
+```
+
+In the VM (`utm-cli copy ssh my-mac`), write your settings and select the application:
+
+```bash
+cp ~/mlx-lm/.env.example ~/mlx-lm.env
+nano ~/mlx-lm.env        # set MODEL_PATH; change only the lines you need
+utm-app-select ~/mlx-lm --env-file ~/mlx-lm.env
+tail -f ~/Library/Logs/utm-base-app.log
+```
+
+`utm-app-select` installs the pinned application, starts it and starts it again at every login of the VM. To change a setting, edit that line of your file and run `utm-app-select` again; the other values stay as they are. Then, in the VM:
+
+```bash
+curl -s http://127.0.0.1:8080/v1/chat/completions -H 'Content-Type: application/json' \
+  -d '{"messages":[{"role":"user","content":"What is the capital of France?"}],"max_tokens":40}'
+```
+
+Only one application runs in a VM at a time.
+
+## Notebooks
+
+The recipe installs no notebook server and no kernel. From a notebook, use the HTTP API above with any OpenAI-compatible client. To use `mlx_lm` as a Python library in a notebook inside the VM, that notebook's kernel needs its own environment with `mlx-lm`; the server's environment is not a kernel.
+
+## Check that it works
+
+- A request as above returns text: that is the check that counts.
+- The GPU: MLX has no CPU path for inference, and `utm-cli bench` records the Mac's GPU load during the requests.
+- After `utm-cli restart mlx` the same request works again without a new download.
+
+Measured results for exact revisions and bases are in [docs/results](../../../docs/results/). Shared steps are in the [walkthrough](../../../docs/walkthrough.md).

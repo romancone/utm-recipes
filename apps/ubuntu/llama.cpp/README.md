@@ -1,0 +1,141 @@
+# llama.cpp on Ubuntu
+
+The llama.cpp server in an Ubuntu VM, on the GPU of the Mac through Vulkan: an OpenAI-compatible HTTP API and a chat page in the browser.
+
+It is the unmodified ARM64 container image that llama.cpp publishes for Vulkan, started by Docker Compose. Revisions are folders next to this guide. Each pins the image by digest.
+
+| Revision | Model | Starts with the defaults |
+| --- | --- | --- |
+| `b13499-r2` | llama.cpp downloads a default model on first start; your own GGUF file is an option | Yes |
+| `b13499-r1` | your own GGUF file, copied into the VM | No, `LLAMA_MODEL` must name your file |
+
+The pages of the [catalog](https://romancone.github.io/utm-recipes/) show each revision in full and write the command for it.
+
+## Requirements
+
+| | Minimum | Recommended |
+| --- | --- | --- |
+| Mac | Apple Silicon, 16 GB | Apple Silicon, 16 GB or more |
+| VM for the application alone | 2 cores, 2048 MiB | 4 cores, 4096 MiB |
+| VM with the default model of `b13499-r2` | 4 cores, 4096 MiB, 6 GB of free disk in the VM | 4 cores, 6144 MiB |
+
+The application needs little: the image is about 200 MB and the server a few hundred megabytes of memory. The model and the request decide the rest. A model must fit into the VM's memory together with its context: the default model is a 1.3 GB file and was run at 4096 MiB with a context of 4096 tokens. A larger model or context needs more memory; these figures are what was run, not a rule for other models.
+
+The VM needs the base's virtual GPU (`/dev/dri/renderD128`). Without it the container does not start; nothing falls back to the CPU.
+
+## Model
+
+**`b13499-r2`, default.** `MODEL_URL` is the HTTPS address of one GGUF file. llama.cpp downloads it on first start into a Docker volume of the VM and reads it from there on every later start. The default is Qwen3.5-2B, quantised to Q4_K_M, published under Apache-2.0, pinned to one commit of its repository so the bytes do not change. To use another model, set `MODEL_URL` to another GGUF file. The model lives on the VM's disk: a new VM downloads it again.
+
+**Your own file.** Set `COMPOSE_PROFILES=file` in `b13499-r2`, or use `b13499-r1`. Put the GGUF file into a folder of the VM and name both:
+
+```sh
+utm-cli ssh llama 'sudo mkdir -p /srv/models && sudo chown ubuntu /srv/models'
+utm-cli put llama ~/models/model.gguf /srv/models/model.gguf
+```
+
+`MODELS_DIR` is that folder in the VM, mounted read-only at `/models`. `LLAMA_MODEL` is the file as the container sees it, for example `/models/model.gguf`. A missing folder, an empty `LLAMA_MODEL` and a file that is not there each stop the start with a message; they are not replaced by a default.
+
+## Settings
+
+| Setting | Default | Meaning |
+| --- | --- | --- |
+| `COMPOSE_PROFILES` (`r2`) | `download` | `download`: llama.cpp fetches `MODEL_URL`. `file`: your own GGUF |
+| `MODEL_URL` (`r2`) | Qwen3.5-2B Q4_K_M | GGUF file to download on first start |
+| `LLAMA_MODEL` | `/models/model.gguf` | With your own file: its path inside the container |
+| `MODELS_DIR` | `/srv/models` | With your own file: its folder in the VM |
+| `CONTEXT_SIZE` | `4096` | Context in tokens. Changing it does not change the model |
+| `LLAMA_PORT` | `8080` | Port on the VM's loopback address |
+| `LOG_VERBOSITY` | `3` | `4` also logs the GPU device and the layers it runs |
+
+Settings are fixed when the VM is created: `utm-cli create ... --env CONTEXT_SIZE=8192`. A VM with other settings is a new VM: `utm-cli replace llama --as llama2 --env CONTEXT_SIZE=8192` makes it, checks it and only then removes the old one. The new VM downloads the model again.
+
+## Connect
+
+The server listens on the VM's loopback address only and has no authentication. `utm-cli start` forwards it to the Mac's loopback address and prints the addresses:
+
+```
+API        http://127.0.0.1:8080/v1  ready: answers (HTTP 404)
+WEB_UI     http://127.0.0.1:8080/  ready: answers (HTTP 200)
+```
+
+On first start the address answers once the model is downloaded and loaded; until then `start` waits and `utm-cli status llama` shows the state. If port 8080 is in use on the Mac, another is taken and printed; `utm-cli start llama --port 8080=18080` fixes one.
+
+```sh
+curl -s http://127.0.0.1:8080/v1/chat/completions -H 'Content-Type: application/json' \
+  -d '{"messages":[{"role":"user","content":"What is the capital of France? One word."}],"max_tokens":64}'
+```
+
+The answer is JSON with the text in `choices[0].message.content` and the token counts in `usage`. Open `http://127.0.0.1:8080/` in a browser for the chat page. Any OpenAI-compatible client works with the base URL `http://127.0.0.1:8080/v1` and any API key.
+
+From another computer, the owner of the Mac hands out an access profile ([remote access](https://github.com/romancone/utm-cli/blob/main/docs/remote-access.md)); its `README.txt` has the commands and the same addresses.
+
+## By hand, without utm-cli
+
+For a VM made with the [walkthrough](../../../docs/walkthrough.md), with your own GGUF file and revision `b13499-r1`.
+
+The [recipe](b13499-r1/compose.yaml) downloads no model: you bring a GGUF file that fits in the VM's memory.
+
+On the Mac, copy the model into the VM:
+
+```bash
+scp -i ~/my-vm/key -P 2222 your-model.gguf ubuntu@127.0.0.1:
+```
+
+In the VM, put it in the model folder and fetch the recipe:
+
+```bash
+sudo install -D -m 0644 your-model.gguf /srv/models/your-model.gguf && rm your-model.gguf
+mkdir -p ~/llama && cd ~/llama
+R=https://raw.githubusercontent.com/romancone/utm-recipes/main/apps/ubuntu/llama.cpp/b13499-r1
+curl -fsSL "$R/compose.yaml" -o compose.yaml
+curl -fsSL "$R/.env.example" -o .env
+```
+
+Edit `.env`. Two values describe the model, one on each side of the mount:
+
+| Value | Meaning | Example |
+| --- | --- | --- |
+| `MODELS_DIR` | Folder in the VM. Mounted read-only at `/models` in the container. | `/srv/models` |
+| `LLAMA_MODEL` | The file as the container sees it, always under `/models`. Required. | `/models/your-model.gguf` |
+
+Start the server and ask it something:
+
+```bash
+LOG_VERBOSITY=4 docker compose up -d
+until curl -sf http://127.0.0.1:8080/health; do sleep 1; done
+curl -s http://127.0.0.1:8080/v1/chat/completions -H 'Content-Type: application/json' \
+  -d '{"messages": [{"role": "user", "content": "What is the capital of France?"}]}' | jq -r '.choices[0].message.content'
+```
+
+If the health check does not answer within a minute or two after the image is downloaded, look at `docker compose logs`.
+
+Confirm that the model runs on the GPU:
+
+```bash
+docker compose logs | grep -E 'using device|offloaded'
+```
+
+Both must hold: the device is `Virtio-GPU Venus`, and all layers are offloaded, for example `offloaded 25/25 layers to GPU`. These lines need `LOG_VERBOSITY=4`; a plain `docker compose up -d` returns to the quieter default.
+
+To change the context size, edit `CONTEXT_SIZE` in `.env` and run `docker compose up -d` again. The model stays where it is.
+
+The API listens only inside the VM and has no authentication. To use it from the Mac, open a tunnel and browse to `http://127.0.0.1:8080`:
+
+```bash
+ssh -i ~/my-vm/key -p 2222 -N -L 127.0.0.1:8080:127.0.0.1:8080 ubuntu@127.0.0.1
+```
+
+For `b13499-r2` by hand, fetch its two files the same way and start it with `docker compose up -d`: with the defaults of its `.env.example` it downloads the default model itself.
+
+## Notebooks
+
+The recipe installs no notebook server and no kernel. From a notebook on the Mac or elsewhere, use the HTTP API above with any OpenAI-compatible client; no kernel of its own is needed.
+
+## Check that it works
+
+- A request as above returns text, not only a listening port: that is the check that counts.
+- The GPU: with `LOG_VERBOSITY=4` the server's log names the Vulkan device and `offloaded N/N layers to GPU`: `utm-cli ssh llama 'cd ~/.local/share/utm-cli/application && docker compose logs' | grep -i -e vulkan -e offloaded`.
+- After `utm-cli restart llama` the same request works again without a new download.
+
+Measured results for exact revisions and bases are in [docs/results](../../../docs/results/). Shared steps, such as installing utm-cli and creating a VM, are in the [walkthrough](../../../docs/walkthrough.md).

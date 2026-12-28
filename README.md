@@ -2,7 +2,7 @@
 
 Ready-to-run virtual machines for [UTM](https://mac.getutm.app/) on Apple Silicon, with the recipes to rebuild them. The GPU of the Mac works inside the VM: through Vulkan in Ubuntu, through Metal in macOS.
 
-You need an Apple Silicon Mac and stock UTM 5.0.9 or later. Nothing else from this project has to be installed.
+You need an Apple Silicon Mac and stock UTM 5.0.9 or later. Nothing else from this project has to be installed; [utm-cli](https://github.com/romancone/utm-cli#install) is optional and does the steps for you.
 
 ## Ubuntu 26.04 ARM64 r1
 
@@ -25,15 +25,17 @@ A macOS VM with its desktop, key-only SSH, mise, uv and Metal: 4 cores, 6 GB of 
 
 ## Applications
 
-Optional, and added to a running VM.
+Optional. Each runs an inference server on the GPU and is reached from the Mac over SSH forwarding.
 
-| Application | Runs on | Files | You bring |
-| --- | --- | --- | --- |
-| llama.cpp b13499, r1 | Ubuntu 26.04 ARM64 r1, on Vulkan | [compose.yaml, .env.example](apps/ubuntu/llama.cpp/b13499-r1) | A GGUF model |
-| llama.cpp b13526, r1 | macOS 27 ARM64 r1, on Metal | [mise.toml, .env.example](apps/macos/llama.cpp/b13526-r1) | A GGUF model |
-| MLX LM 0.32.2, r1 | macOS 27 ARM64 r1, on Metal | [mise.toml, .env.example](apps/macos/mlx-lm/0.32.2-r1) | An MLX model folder |
+| Application | Runs on | Guide | Ready-to-use revision | Revision for your own model file |
+| --- | --- | --- | --- | --- |
+| llama.cpp b13499 | Ubuntu 26.04 ARM64 r1, on Vulkan | [llama.cpp on Ubuntu](apps/ubuntu/llama.cpp/README.md) | [r2](apps/ubuntu/llama.cpp/b13499-r2) | [r1](apps/ubuntu/llama.cpp/b13499-r1) |
+| llama.cpp b13526 | macOS 27 ARM64 r1, on Metal | [llama.cpp on macOS](apps/macos/llama.cpp/README.md) | [r2](apps/macos/llama.cpp/b13526-r2) | [r1](apps/macos/llama.cpp/b13526-r1) |
+| MLX LM 0.32.2 | macOS 27 ARM64 r1, on Metal | [MLX LM on macOS](apps/macos/mlx-lm/README.md) | [r2](apps/macos/mlx-lm/0.32.2-r2) | [r1](apps/macos/mlx-lm/0.32.2-r1) |
 
-Set it up in the VM: [Ubuntu](docs/walkthrough.md#5-optional-llamacpp), [macOS](docs/build-macos.md#4-optional-an-application). What was tested, and with which versions, is in the results for [Ubuntu](docs/results/ubuntu-26.04-arm64-r1.md) and [macOS](docs/results/macos-27-arm64-r1.md).
+A ready-to-use revision starts with its defaults: the application downloads a small public model in the VM on first start. The [catalog](https://romancone.github.io/utm-recipes/) lists every revision; a revision's page shows the whole recipe, lets you change its settings and writes the [utm-cli](https://github.com/romancone/utm-cli#install) command that creates the VM. The same page links `parameters.json`, the revision's public inputs for programs.
+
+What was tested, and with which versions, is in the results for [Ubuntu](docs/results/ubuntu-26.04-arm64-r1.md) and [macOS](docs/results/macos-27-arm64-r1.md).
 
 ## For contributors
 

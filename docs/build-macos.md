@@ -49,37 +49,11 @@ Each VM is a clone with its own identity, SSH key and password. It needs no appl
 
 ## 4. Optional: an application
 
-Applications are in [`apps/macos`](../apps/macos). Each is a `mise.toml` and an `.env.example`; you bring the model. The API listens on the VM's loopback address only and has no authentication.
+Each application has its own guide with the model, the settings, how to connect and how to check that the GPU is used:
 
-Copy the recipe and your model into the VM. `copy list` shows the VM's address in its last column; the VM's key is in `~/utm-data/instances/my-mac`:
+- [llama.cpp on macOS](../apps/macos/llama.cpp/README.md)
+- [MLX LM on macOS](../apps/macos/mlx-lm/README.md)
 
-```bash
-vm=$(utm-cli/.build/release/utm-cli copy list | awk -F'\t' '$1 == "my-mac" {print $5}')
-to_vm() { scp -r -i ~/utm-data/instances/my-mac/key -o IdentitiesOnly=yes -o UserKnownHostsFile=~/utm-data/instances/my-mac/known_hosts "$@"; }
-utm-cli/.build/release/utm-cli copy ssh my-mac 'mkdir -p ~/models'
-to_vm utm-recipes/apps/macos/llama.cpp/b13526-r1 "vmuser@${vm}:llama.cpp"
-to_vm ~/Downloads/model.gguf "vmuser@${vm}:models/"
-```
-
-In the VM (`utm-cli copy ssh my-mac`), write your settings and select the application:
-
-```bash
-cp ~/llama.cpp/.env.example ~/llama.cpp.env
-nano ~/llama.cpp.env        # set MODEL_PATH; change only the lines you need
-utm-app-select ~/llama.cpp --env-file ~/llama.cpp.env
-tail -f ~/Library/Logs/utm-base-app.log
-```
-
-`utm-app-select` installs the pinned application, starts it and starts it again at every login of the VM. To change a setting, edit that line of your file and run `utm-app-select` again; the other values stay as they are. Then, in the VM:
-
-```bash
-curl -s http://127.0.0.1:8080/v1/chat/completions -H 'Content-Type: application/json' \
-  -d '{"messages":[{"role":"user","content":"What is the capital of France?"}],"max_tokens":40}'
-```
-
-| Application | Model | Notes |
-| --- | --- | --- |
-| [llama.cpp b13526-r1](../apps/macos/llama.cpp/b13526-r1) | `MODEL_PATH` is a GGUF file in the VM | Runs through the base's Metal capability shim. The log says `utm-metal-shim: on for …llama-server` once the shim is active; if the shim is missing or its probe fails the launcher says so and the server does not start. Nothing falls back to another mode. `METAL_SHIM=off` selects stock Metal for diagnostics. `LOG_VERBOSITY=4` logs the GPU device and the layers it runs |
-| [mlx-lm 0.32.2-r1](../apps/macos/mlx-lm/0.32.2-r1) | `MODEL_PATH` is an MLX model folder in the VM | Runs on stock Metal; it does not need the shim. `METAL_SHIM=on` runs it through the shim all the same. The first selection downloads Python and the packages from PyPI |
+With utm-cli, `create --app` and `start` set the application up; the [catalog](https://romancone.github.io/utm-recipes/) writes the command.
 
 Only one application runs in a VM at a time. What was tested, and with which versions, is in [the results](results/macos-27-arm64-r1.md).
