@@ -40,6 +40,37 @@ On the third clone, with `compose.yaml` and `.env.example` from the catalog and 
 
 The recipe was copied into the VM from the checkout, since it was not published yet. VM settings were made through UTM's scripting interface, not by clicking.
 
+## llama.cpp b13499-r2
+
+Tested on 2026-12-28, before publication, from the command that the revision's catalog page writes. Results apply to these exact versions only.
+
+| Item | Value |
+| --- | --- |
+| Base | The published archive `ubuntu-26.04-arm64-r1-utm.zip`, SHA-256 `7550bbb56d6934e496e5a713aef4b5eb1052d90adde2abe01e91f2ea715cbd60` |
+| Recipe files | `compose.yaml` SHA-256 `65cfa78aa716…`, `.env.example` SHA-256 `8db8c01f40b7…`; image `ghcr.io/ggml-org/llama.cpp@sha256:6a949aba52dc697ade078d4a6348eb5f15e1f396d226ab8e5d2a17c624a418e8` |
+| Model | The default: `Qwen3.5-2B-Q4_K_M.gguf` from `unsloth/Qwen3.5-2B-GGUF` at commit `f6d5376be1edb4d416d56da11e5397a961aca8ae`, 1,280,835,840 bytes, SHA-256 `aaf42c8b7c3cab2bf3d69c355048d4a0ee9973d48f16c731c0520ee914699223`, Apache-2.0. Downloaded by llama.cpp in the VM |
+| Tool | utm-cli 0.4.0 at `c322af15fb2c0e32b72a189ba259765c3f42f827`, before its release |
+| Mac | Apple M4, 16 GB, macOS 27.3 (26C62), stock UTM 5.0.9 |
+| VM | 4 cores, 6144 MiB, and once 4096 MiB; kernel 7.0.0-48-generic |
+
+The request was "Explain in three sentences why the sky is blue.", 128 tokens at most, sent from the Mac to the address that `utm-cli start` printed. Every answer was three sentences about scattering: 23 prompt tokens, 93 generated tokens.
+
+| Check | Result |
+| --- | --- |
+| Create and start with the defaults | No file supplied, no model chosen, nothing installed by hand. 44 s from the command to both interfaces answering, model download included, on a fast link |
+| First boot, first request | HTTP 200 in 2.69 s, 48.4 tokens per second |
+| First boot, five more requests | 55.6, 55.9, 55.8, 55.9, 56.1 tokens per second; median 55.9 |
+| After `utm-cli restart` | The same VM, no second download, the container started by Docker at boot. First request 2.52 s; median of five more 55.3 tokens per second |
+| Chat page | `http://127.0.0.1:8080/` answers with HTTP 200 |
+| Overrides from the page: `LLAMA_PORT=9090`, `CONTEXT_SIZE=8192`, `LOG_VERBOSITY=4` | In the VM's `.env` and in the container; the server reports a context of 8192 and the same model; the forward goes to port 9090. Median 55.6 tokens per second, 55.7 after restart |
+| GPU, first boot and after restart | Log: `using device Vulkan0 (Virtio-GPU Venus (Apple M4))`, `offloaded 25/25 layers to GPU`. The Mac's GPU was 96% busy on average during the requests |
+| 4096 MiB of memory | Starts and answers; median 55.4 tokens per second |
+| Your own file: `COMPOSE_PROFILES=file`, `LLAMA_MODEL=/models/own.gguf` | Without `/srv/models`: refused by Docker, the folder is not created, the VM and SSH stay up. With the folder and no file: llama.cpp exits with `failed to load model`. With the file: answers, median 57.2 tokens per second; the mount is read-only and no volume is created |
+| A model address that does not exist, as a replacement | The replacement is removed after 90 s without an answer; the original VM runs again |
+| Replacement with other settings | A new VM with a new identity; the old one is removed only after the new one answers. An environment file, an individual override on top of it and a setting put back to its default all arrive as given, and stay after restart |
+
+Not tested: other models than the two named, other context sizes, a slow or interrupted download, more than one request at a time.
+
 ## Portable checks
 
 The offline catalog tests, the catalog check and the cloud-init schema check passed on macOS and in the Ubuntu VM. Hosted GitHub Actions had not run at this point.

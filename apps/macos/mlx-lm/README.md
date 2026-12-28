@@ -51,7 +51,7 @@ The server listens on the VM's loopback address only and has no authentication. 
 API        http://127.0.0.1:8080/v1  ready: answers (HTTP 404)
 ```
 
-On first start the address answers once the environment is installed and the model is downloaded. If port 8080 is in use on the Mac, another is taken and printed; `utm-cli start mlx --port 8080=18080` fixes one.
+On first start the address answers once the environment is installed. MLX LM fetches and loads the model when it is first asked, so the first request takes as long as the download; later requests are immediate. If port 8080 is in use on the Mac, another is taken and printed; `utm-cli start mlx --port 8080=18080` fixes one.
 
 ```sh
 curl -s http://127.0.0.1:8080/v1/chat/completions -H 'Content-Type: application/json' \
