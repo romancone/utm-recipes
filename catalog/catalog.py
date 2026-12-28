@@ -550,6 +550,8 @@ class Repo:
         for tag in tags:
             for line in self.git("ls-tree", "-r", tag, "--", "base-image", "apps").splitlines():
                 blob, path = line.split()[2], line.split("\t", 1)[1]
+                if re.fullmatch(r"apps/[^/]+/[^/]+/README\.md", path):
+                    continue  # the application guide: edited freely, also after a release
                 if path.endswith("/sources"):
                     lines = (self.root / path).read_text().splitlines()
                     for pin in self.git("show", f"{tag}:{path}").splitlines():
@@ -650,6 +652,7 @@ class Repo:
             for k, v in app["settings"].items())
         files = "".join(f'<h3>{html.escape(name)}</h3><p>SHA-256 <code>{app["hashes"][name]}</code></p><pre>{html.escape((folder / name).read_text())}</pre>' for name in app["files"])
         inputs = "".join(f"<li><code>{html.escape(p)}</code></li>" for p in app["pins"])
+        embedded = json.dumps(data).replace("</", "<\\/")  # outside the f-string: Python 3.11 allows no backslash inside one
         body = f"""
 <p><a href="../../../../">All virtual machines and applications</a></p>
 <h1>{html.escape(app["name"])} for {"Ubuntu" if app["os"] == "ubuntu" else "macOS"}</h1>
@@ -678,7 +681,7 @@ class Repo:
 <p>Reference base {link(f"../../../../#{base['id']}", base["id"])}{"" if base["tested_with_this_application"] else " (this revision has no published test on it yet)"}; its own build inputs are on that page and in <a href="parameters.json">parameters.json</a>, apart from the application's.</p>
 <h2>Application guide</h2>
 <pre class="guide">{html.escape(guide)}</pre>
-<script type="application/json" id="data">{json.dumps(data).replace("</", "<\\/")}</script>
+<script type="application/json" id="data">{embedded}</script>
 <script>
 {GENERATOR}
 </script>

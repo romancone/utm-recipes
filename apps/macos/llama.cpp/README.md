@@ -98,6 +98,8 @@ curl -s http://127.0.0.1:8080/v1/chat/completions -H 'Content-Type: application/
 
 Only one application runs in a VM at a time.
 
+The checks under "Check that it works" apply to this VM too: run the `curl` request and the `grep` in the VM itself, through `utm-cli copy ssh my-mac`, where the examples say `utm-cli ssh llama`. This VM has no forward to the Mac; restart it with `utm-cli copy stop my-mac` and `utm-cli copy start my-mac`.
+
 ## Notebooks
 
 The recipe installs no notebook server and no kernel. From a notebook, use the HTTP API above with any OpenAI-compatible client.

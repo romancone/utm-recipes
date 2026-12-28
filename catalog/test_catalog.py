@@ -450,6 +450,9 @@ class Guides(Copy):
         self.edit(GUIDE, "# llama.cpp on Ubuntu", "# llama.cpp on Ubuntu, reworded")
         self.commit()
         self.repo.check("target")                                                                     # a guide-only edit freezes nothing
+        self.git("tag", BASE, "target")                                                               # nor does a release tag that holds the guide
+        self.assertEqual(self.repo.check()[2], [BASE])
+        self.git("tag", "-d", BASE)
         apps = {a["path"]: a["files"] for a in self.repo.check()[1]}
         self.assertEqual((apps[RECIPE2], apps[MLX2]), ([".env.example", "compose.yaml"], [".env.example", "mise.toml"]))
         # The limit counts hidden and nested files of a revision, and nothing next to it.
