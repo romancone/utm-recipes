@@ -77,13 +77,24 @@ Later checks on the same day, with the same recipe files and base and utm-cli at
 | Useful result through both interfaces | A chat request returned 64 tokens at 46.0 tokens per second; the chat page loaded, and the data it reads (`/props`) named the model and the context of 8192 that was set |
 | Replacement whose API is only reached | Refused after the new VM had started: it was stopped and removed, and the original ran again with its settings |
 | Replacement with the check | The new VM was kept only after both interfaces were verified; then the old one was removed. Context 4096 as asked; a request answered at 45.5 tokens per second |
-| Autostart off, application started by hand in the VM, then `sudo systemctl reboot` in the VM | Both services have the restart policy `no`. After the reboot Docker is active, the container is `exited`, nothing listens on port 8080. No manual stop was needed |
+| Autostart off, application started by hand in the VM, then `sudo systemctl reboot` in the VM (the VM was made by a replacement, which a later revision of the tool refuses for autostart off; see below) | Both services have the restart policy `no`. After the reboot Docker is active, the container is `exited`, nothing listens on port 8080. No manual stop was needed |
 | A VM with a drive attached in UTM after its creation | `replace` refuses before anything is made and names the drive |
 | One client port for two guest ports | Refused with both ports named; nothing started |
 | A marked secret | `--secret NAME` with a value in `--env` or in `--env-file` is refused. With the mark alone the name is shown, and no value is in the VM's record on the Mac, in the application's `.env` in the VM or in the container |
 | The page's command for a name that is taken, and for a base that does not exist | `create` fails and `start` does not run: the VM that has the name stayed stopped |
 | The same revision name with one default changed, and a local folder | Announced as untested; the unchanged files are announced as tested by their record |
 | A model that needs a credential, by the guide, with a dummy token | The download in the VM ran with the token on standard input; nothing of the token was left in the VM or on the Mac |
+
+A last round on the same day with utm-cli at `f6913b28d593002f92b909772f24ec625bb89baa`, after a second review:
+
+| Check | Result |
+| --- | --- |
+| `--secret MODEL_URL`, a setting the recipe gives a default | The VM's `.env` has no line for `MODEL_URL` and every other default; Compose refuses to start without it, `utm-cli start` reports that and the VM and SSH stay up |
+| `--secret LLAMA_PORT`, the port of an interface | Refused before anything is made |
+| Checks under both interfaces: `--check API=/models --check WEB_UI=/props` | Both verified; the second asks `/props`, one separator after the address `/` |
+| Replacement with autostart off | Refused before anything is made: nothing would run that could be verified |
+| Replacement with the checks carried over, and `utm-cli stop` on the new name while it ran | The second command was refused at once; the replacement was verified on both interfaces and the old VM removed |
+| The guide's credential command with a dummy token | The token goes to curl on standard input: the arguments of the running curl show `--config -` and no token. The file arrived complete |
 
 Not tested: other models than the two named, other context sizes, a slow or interrupted download, more than one request at a time, a real gated model.
 

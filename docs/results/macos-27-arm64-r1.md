@@ -128,6 +128,8 @@ The request was "Explain in three sentences why the sky is blue.", 128 tokens at
 
 Later check on the same day with utm-cli at `afd0e90647d323b7dca4a5dc8af403b566ed2551`, from the page's command: `API` is `reachable`, not verified, at `/v1` (404) and `verified` with `--check API=/models`; `WEB_UI` is `verified`. A chat request returned 64 tokens at 57.3 tokens per second, and the chat page loaded with the model's name in the data it reads. The measurements above were not repeated.
 
+With utm-cli at `f6913b28d593002f92b909772f24ec625bb89baa` and autostart off: the manual-start command that `utm-cli start` prints started the server in the VM (`/v1/models` answered 200), and the same command a second time was refused by the base's application lock with exit 75, one server running.
+
 Not tested with this revision: `MODEL_PATH` with your own file in a running VM (the start task's handling of it is checked without a VM), `METAL_SHIM=off`, less than 6144 MiB.
 
 ## mlx-lm 0.32.2-r2

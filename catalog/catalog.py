@@ -113,7 +113,7 @@ const $ = (id) => document.getElementById(id);
 const defaults = Object.fromEntries(data.settings.map((s) => [s.name, s.default]));
 const quote = (v) => /^[A-Za-z0-9_@%+=:,.\/-]+$/.test(v) ? v : "'" + v.replace(/'/g, "'\\''") + "'";
 const field = (key) => document.querySelector('[data-key="' + key + '"]');
-const secret = (key) => document.querySelector('[data-secret="' + key + '"]').checked;
+const secret = (key) => { const box = document.querySelector('[data-secret="' + key + '"]'); return box ? box.checked : false; };
 function state() {
   const overrides = [], secrets = [];
   for (const s of data.settings) {
@@ -152,7 +152,7 @@ function render() {
   list.textContent = '';
   for (const i of data.interfaces) {
     const item = document.createElement('li');
-    const port = secrets.includes(i.port_variable) ? '<port>' : effective[i.port_variable];
+    const port = effective[i.port_variable];
     item.textContent = i.name + ': ' + i.scheme + '://127.0.0.1:' + port + i.path + ' on this Mac after start, forwarded to port ' + port + ' in the VM (utm-cli start prints the address it opened)';
     list.appendChild(item);
   }
@@ -160,7 +160,8 @@ function render() {
 document.querySelectorAll('[data-key], [data-secret], #name, #base').forEach((e) => e.addEventListener('input', render));
 document.querySelectorAll('[data-reset]').forEach((b) => b.addEventListener('click', () => {
   const key = b.dataset.reset;
-  document.querySelector('[data-secret="' + key + '"]').checked = false;
+  const box = document.querySelector('[data-secret="' + key + '"]');
+  if (box) box.checked = false;
   field(key).value = defaults[key];
   render();
 }));
@@ -318,6 +319,12 @@ def start_command(folder, **values):
     at = next((i for i, line in enumerate(lines) if line.startswith("argv:")), None)
     said = [line.replace(tmp + "/", "") for line in (lines if at is None else lines[:at]) + r.stderr.splitlines()]
     return r.returncode, said, None if at is None else [lines[at][5:], *lines[at + 1:]]
+
+
+def recorded(records, base, app):
+    """Whether the validated records hold a run of exactly this application revision on exactly this base."""
+    identifier = f"{app['name']}/{app['release']}-{app['revision']}"
+    return any((r["base"], r["application"]) == (base["id"], identifier) for r in records)
 
 
 def base_inputs(base):
@@ -639,9 +646,8 @@ class Repo:
         """The base an application was qualified on: the newest base of its guest with a record of a run of exactly
         this revision's files, or else the newest base of its guest."""
         mine = [b for b in bases if b["os"] == app["os"]]
-        identifier = f"{app['name']}/{app['release']}-{app['revision']}"
         for base in mine:
-            if any((r["base"], r["application"]) == (base["id"], identifier) for r in tested):
+            if recorded(tested, base, app):
                 return base, True
         return mine[0], False
 
@@ -688,9 +694,11 @@ class Repo:
         guide = (self.root / f"apps/{app['os']}/{app['name']}/README.md").read_text()
         revisions = "".join(f'<option value="../{a["release"]}-{a["revision"]}/"{" selected" if a is app else ""}>{html.escape(a["release"] + "-" + a["revision"])}</option>' for a in family)
         choices = "".join(f'<option value="{b["id"]}"{" selected" if b["id"] == base["id"] else ""}>{b["id"]}</option>' for b in mine)
+        ports = {i["port_variable"] for i in app["interfaces"]}  # shown in every address and forwarded: never a secret
         rows = "".join(
             f'<tr><th><label for="s-{k}">{k}</label></th><td><input id="s-{k}" data-key="{k}" value="{html.escape(v, quote=True)}" autocomplete="off" spellcheck="false"></td>'
-            f'<td><label><input type="checkbox" data-secret="{k}"> secret</label></td><td><button type="button" data-reset="{k}">Default</button></td></tr>'
+            + (f'<td><label><input type="checkbox" data-secret="{k}"> secret</label></td>' if k not in ports else "<td>port of an interface</td>")
+            + f'<td><button type="button" data-reset="{k}">Default</button></td></tr>'
             for k, v in app["settings"].items())
         files = "".join(f'<h3>{html.escape(name)}</h3><p>SHA-256 <code>{app["hashes"][name]}</code></p><pre>{html.escape((folder / name).read_text())}</pre>' for name in app["files"])
         inputs = "".join(f"<li><code>{html.escape(p)}</code></li>" for p in app["pins"])
@@ -708,7 +716,7 @@ class Repo:
 </table>
 <h3>Settings</h3>
 <p>The values are the defaults of this revision's <code>.env.example</code>. Change one and it is added to the command; set it back and it is removed.</p>
-<p>The defaults need no credential. Never type a credential here. Tick <em>secret</em> for a setting whose value would be one: its field is cleared and takes no input, and the command carries only its name. You set the value yourself inside the VM over SSH; the application guide has the steps. Neither this page nor utm-cli stores or delivers a secret.</p>
+<p>The defaults need no credential. Never type a credential here. Tick <em>secret</em> for a setting whose value would be one: its field is cleared and takes no input, and the command carries only its name. The VM gets no line for that setting, not even this default, so you set the value yourself inside the VM over SSH; the application guide has the steps. A setting that holds the port of an interface cannot be marked. Neither this page nor utm-cli stores or delivers a secret.</p>
 <table id="settings">{rows}</table>
 <h3>Command</h3>
 <pre id="command"></pre>
@@ -736,13 +744,13 @@ class Repo:
         """The files of the site by path, and the releases that could not be offered. `assets_of` returns the assets of a
         tag, or None."""
         bases, apps, _ = self.check()
-        tested = self.tested(bases, apps)
+        records = self.tested(bases, apps)
         commit, sections, problems = self.git("rev-parse", "HEAD").strip(), [], []
         blob, tree = f"{REPOSITORY}/blob/{commit}/", f"{REPOSITORY}/tree/{commit}/"
         files, listing = {}, []
         for app in apps:
             family = [a for a in apps if (a["os"], a["name"]) == (app["os"], app["name"])]
-            page, parameters = self.app_page(app, family, bases, commit, tested)
+            page, parameters = self.app_page(app, family, bases, commit, records)
             files[app["path"] + "/index.html"] = page
             files[app["path"] + "/parameters.json"] = json.dumps(parameters, indent=2) + "\n"
             guide = (self.root / f"apps/{app['os']}/{app['name']}/README.md").read_text()
@@ -753,7 +761,7 @@ class Repo:
                         '<table class="list"><tr><th>Application</th><th>Guest</th><th>Revision</th><th>What it is</th><th></th><th></th></tr>\n' + "\n".join(listing) + "\n</table>")
         for base in bases:
             if base["os"] == "macos":
-                sections.append(self.macos_section(base, apps, commit))
+                sections.append(self.macos_section(base, apps, commit, records))
                 continue
             release, problem = self.release(base, assets_of(base["id"]))
             problems += [problem] if problem else []
@@ -776,7 +784,7 @@ class Repo:
                      ("Tested", link(blob + self.rel(results), "Results") if tested else "Not tested yet")]
             for app in (a for a in apps if a["os"] == "ubuntu"):
                 title = f"{app['name']} {app['release']}-{app['revision']}"
-                note = "tested on this VM" if f"## {title}\n" in tested else "not tested on this VM"
+                note = "tested on this VM" if recorded(records, base, app) else "not tested on this VM"
                 images = ", ".join(f"<code>{html.escape(i)}</code>" for i in app["images"])
                 rows.append(("Optional", f'<a href="{app["path"]}/">{html.escape(title)}</a> ({", ".join(app["files"])}), {note}. Image {images}'))
             out += ["<table>", *(f"<tr><th>{name}</th><td>{value}</td></tr>" for name, value in rows), "</table>"]
@@ -784,7 +792,7 @@ class Repo:
         files["index.html"] = PAGE.replace("<!--bases-->", "\n".join(sections))
         return files, problems
 
-    def macos_section(self, base, apps, commit):
+    def macos_section(self, base, apps, commit, records):
         """A macOS base: local build instructions only. No restore image, no VM download and no Open in UTM."""
         blob, tree = f"{REPOSITORY}/blob/{commit}/", f"{REPOSITORY}/tree/{commit}/"
         source, build = base["source"], base["build"]
@@ -801,7 +809,7 @@ class Repo:
                 ("Tested", link(blob + self.rel(results), "Results") if tested else "Not tested yet")]
         for app in (a for a in apps if a["os"] == "macos"):
             title = f"{app['name']} {app['release']}-{app['revision']}"
-            note = "tested on this VM" if f"## {title}\n" in tested else "not tested on this VM"
+            note = "tested on this VM" if recorded(records, base, app) else "not tested on this VM"
             pins = "; ".join(f"<code>{html.escape(p)}</code>" for p in app["pins"])
             rows.append(("Optional", f'<a href="{app["path"]}/">{html.escape(title)}</a> ({", ".join(app["files"])}), {note}. {html.escape(app["backend"])}. Pins: {pins}'))
         return "\n".join([f'<h2 id="{base["id"]}">macOS {base["release"]} ARM64 {base["revision"]}</h2>',

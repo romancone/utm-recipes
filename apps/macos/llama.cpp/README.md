@@ -50,14 +50,14 @@ In the VM:
 ```sh
 mkdir -p ~/models
 read -rs TOKEN    # paste the token and press Return: it is not shown and not written to the shell history
-curl -fL -H "Authorization: Bearer $TOKEN" -o ~/models/model.gguf "https://huggingface.co/<owner>/<repository>/resolve/<commit>/<file>.gguf"
+printf 'header = "Authorization: Bearer %s"\n' "$TOKEN" | curl -fL --config - -o ~/models/model.gguf "https://huggingface.co/<owner>/<repository>/resolve/<commit>/<file>.gguf"
 unset TOKEN
 exit
 ```
 
-Then `utm-cli start llama` starts the server with that file. The token is used for the one download and these steps store it nowhere; the model file stays in the VM.
+Then `utm-cli start llama` starts the server with that file. The token is used for the one download and these steps store it nowhere: it goes to curl on standard input, so it is in no command line that another process could read. The model file stays in the VM.
 
-The owner of the Mac can read everything in the VM. The VM keeps what you put on its disk until the VM is removed, and a replacement VM starts without it: repeat these steps there. utm-cli and the catalog page take no credential and deliver none; `--secret NAME` only records that a variable is one you set in the VM, and a value given for it is refused.
+The owner of the Mac can read everything in the VM. The VM keeps what you put on its disk until the VM is removed, and a replacement VM starts without it: repeat these steps there. utm-cli and the catalog page take no credential and deliver none; `--secret NAME` only records that a variable is one you set in the VM: a value given for it is refused, and the VM's environment file gets no line for it, not even the recipe's default.
 
 ## Settings
 

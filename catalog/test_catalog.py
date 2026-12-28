@@ -593,6 +593,12 @@ class ApplicationPages(Copy):
             self.assertNotIn("UTM_VAR", text)
         page_text = files[f"{RECIPE2}/index.html"]
         self.assertIn("Never type a credential here", page_text)
+        # A setting that holds an interface's port has no secret box: utm-cli refuses that mark.
+        self.assertNotIn('data-secret="LLAMA_PORT"', page_text)
+        self.assertIn('data-secret="MODEL_URL"', page_text)
+        ported = run(RECIPE2, BASE, [["set", "LLAMA_PORT", "9191"], ["reset", "LLAMA_PORT"]])
+        self.assertIn("--env LLAMA_PORT=9191", ported["states"][1]["command"])
+        self.assertEqual(ported["states"][2]["command"], ported["states"][0]["command"])
         self.assertNotIn("secrets.env", page_text)
         # The copied line starts the VM only if it was created: with a create that fails, as for a name that is taken, start never runs.
         log = self.tmp / "calls"
@@ -635,6 +641,11 @@ class TestedCombinations(Copy):
         files, _ = self.files()
         self.assertEqual(json.loads(files[f"{RECIPE2}/parameters.json"])["reference_base"]["tested_with_this_application"], False)
         self.assertIn("no published test on it yet", files[f"{RECIPE2}/index.html"])
+        # The list says the same as the page: its label comes from the records too, not from a heading in the results.
+        self.assertIn(f"## llama.cpp b13499-r2\n", (self.root / f"docs/results/{BASE}.md").read_text())
+        index = files["index.html"]
+        self.assertRegex(index, r'b13499-r2/">llama\.cpp b13499-r2</a> \([^)]*\), not tested on this VM')
+        self.assertRegex(index, r'b13499-r1/">llama\.cpp b13499-r1</a> \([^)]*\), tested on this VM')
         self.assertEqual(json.loads(files[f"{RECIPE}/parameters.json"])["reference_base"]["tested_with_this_application"], True)
 
     def test_a_record_with_other_base_inputs_another_runtime_or_no_evidence_is_refused(self):

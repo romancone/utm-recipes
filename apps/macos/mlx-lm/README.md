@@ -51,7 +51,7 @@ exit
 
 `hf auth login` asks for the token without showing it and keeps it in `~/.cache/huggingface/token` in the VM. MLX LM reads it from there when it fetches the model on the first request; until you have logged in, a request for a gated model fails and the server stays up. `hf auth logout` removes the token.
 
-The owner of the Mac can read everything in the VM. The VM keeps what you put on its disk until the VM is removed, and a replacement VM starts without it: repeat these steps there. utm-cli and the catalog page take no credential and deliver none; `--secret NAME` only records that a variable is one you set in the VM, and a value given for it is refused.
+The owner of the Mac can read everything in the VM. The VM keeps what you put on its disk until the VM is removed, and a replacement VM starts without it: repeat these steps there. utm-cli and the catalog page take no credential and deliver none; `--secret NAME` only records that a variable is one you set in the VM: a value given for it is refused, and the VM's environment file gets no line for it, not even the recipe's default.
 
 ## Settings
 

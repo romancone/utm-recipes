@@ -14,7 +14,7 @@ for (const s of parsed.settings) { el('k:' + s.name).value = s.default; el('k:' 
 let clip = null;
 globalThis.document = {
   getElementById: el,
-  querySelector: (q) => { let m = q.match(/\[data-(key|secret)="(.*)"\]/); return el((m[1] === 'key' ? 'k:' : 's:') + m[2]); },
+  querySelector: (q) => { let m = q.match(/\[data-(key|secret)="(.*)"\]/); if (m[1] === 'secret' && !page.includes('data-secret="' + m[2] + '"')) return null; return el((m[1] === 'key' ? 'k:' : 's:') + m[2]); },
   querySelectorAll: (q) => q.includes('data-reset') ? parsed.settings.map((s) => el('r:' + s.name)) : [...parsed.settings.flatMap((s) => [el('k:' + s.name), el('s:' + s.name)]), el('name'), el('base')],
   createElement: () => ({ textContent: '' }),
 };
