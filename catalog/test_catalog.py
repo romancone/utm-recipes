@@ -783,8 +783,9 @@ class Integrity(Copy):
                 self.assertEqual((len(problems), self.offered(files)), (1, []))
                 self.unbuild()
                 # A record of other inputs is no evidence, and a broken one is refused.
-                self.record(BASE, RECIPE2)
-                self.assertEqual(len(self.repo.tested(self.repo.bases(), self.repo.apps())[0]), 1)
+                before = len(self.repo.tested(self.repo.bases(), self.repo.apps())[0])
+                self.record(BASE, RECIPE)
+                self.assertEqual(len(self.repo.tested(self.repo.bases(), self.repo.apps())[0]), before + 1)
                 self.edit(c.TESTED, 'backend = "vulkan-venus"\nevidence = "docs/results/ubuntu-26.04-arm64-r1.md"\n\n[tested.base_inputs]\nsource_sha256', 'backend = "metal-shim"\nevidence = "docs/results/ubuntu-26.04-arm64-r1.md"\n\n[tested.base_inputs]\nsource_sha256')
                 self.fails("backend vulkan-venus", self.repo.check, "target")
                 self.git("checkout", "-q", "--", ".")
