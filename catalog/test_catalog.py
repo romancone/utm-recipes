@@ -29,7 +29,7 @@ RECIPE, RECIPE2 = "apps/linux/llama.cpp/b13499-r1", "apps/linux/llama.cpp/b13499
 LLAMA, MLX = "apps/macos/llama.cpp/b13526-r1", "apps/macos/mlx-lm/0.32.2-r1"
 LLAMA2, MLX2 = "apps/macos/llama.cpp/b13526-r2", "apps/macos/mlx-lm/0.32.2-r2"
 GUIDE = "apps/linux/llama.cpp/README.md"
-RESULTS = {BASE: "docs/results/ubuntu-26.04-arm64-r1.md", DEB: "docs/results/ubuntu-26.04-arm64-r1.md", MAC: "docs/results/macos-27-arm64-r1.md"}
+RESULTS = {BASE: "docs/results/ubuntu-26.04-arm64-r1.md", DEB: "docs/results/r1-bases-2026-12-29.md", MAC: "docs/results/macos-27-arm64-r1.md"}
 
 
 DOWNLOADS = "utm-recipes/releases/download"                                                         # where a release of a base is, and nothing else of the site
@@ -877,7 +877,7 @@ class ApplicationPages(Copy):
                      "## Requirements", "<h1>llama.cpp for Linux</h1>", f'<option value="{BASE}" selected>Ubuntu 26.04 ARM64 r1</option><option value="{DEB}">Debian 13 ARM64 r1</option>',
                      "The same recipe serves Ubuntu and Debian"):
             self.assertIn(text, page)
-        self.assertIn(f'<select id="base"><option value="{MAC}" selected>macOS 27 ARM64 r1</option></select>', files[f"{MLX2}/index.html"])
+        self.assertIn(f'<select id="base"><option value="" hidden disabled>Choose a base</option><option value="{MAC}" selected>macOS 27 ARM64 r1</option></select>', files[f"{MLX2}/index.html"])
         for absent in ('data-key="UTM_VAR', "fetch(", "XMLHttpRequest", "location.search", "localStorage", "sessionStorage", "document.cookie", "<form"):
             self.assertNotIn(absent, page)
         # Every relative link of the generated site leads to a generated file or a place in one.
@@ -1023,6 +1023,12 @@ class ApplicationPages(Copy):
             self.assertIn(f"Choose one of: {BASE}, {DEB}.", state["rejected"])
             self.assertEqual((state["command"], state["build"], state["evidence"], state["downloads"], state["results"], state["nodownload"]), ("", "", "", None, None, ""))
             self.assertEqual((refused["states"][1]["rejected"], refused["states"][1]["base"], refused["clipboard"] == refused["states"][1]["command"]), ("", DEB, True))
+            self.assertEqual(state["base"], "")                                                         # the empty option, so that any choice is a change
+        # On a page with one base the refusal is undone by choosing that base: it was not the selected option.
+        alone = self.run_page(files, MLX2, [["base", MAC]], f"#base={BASE}")["states"]
+        self.assertEqual((alone[0]["base"], alone[0]["command"], alone[0]["rejected"] != ""), ("", "", True))
+        self.assertEqual((alone[1]["base"], alone[1]["rejected"], alone[1]["address"]), (MAC, "", f"#base={MAC}"))
+        self.assertIn(f"--app mlx-lm/0.32.2-r2", alone[1]["command"])
         stuck = self.run_page(files, RECIPE2, fragment=f"#base={MAC}")
         self.assertEqual((stuck["clipboard"], stuck["copied"], stuck["build"], stuck["built"]), (None, "Choose a base first.", None, "Choose a base first."))
         # Nothing a reader selects reaches the export: it is a file of the site, written once.
@@ -1147,6 +1153,28 @@ class TestedCombinations(Copy):
                 self.assertEqual(self.labels(files, app["path"], base["id"]), (tested, tested), f"{app['path']} on {base['id']}")
         self.repo.check()
 
+    def test_a_record_with_an_input_of_no_valid_form_is_refused_not_kept_as_an_earlier_run(self):
+        for name, value in (("cloud_init_sha256", "not-a-digest"), ("builder_commit", "5" * 39)):
+            (self.root / c.TESTED).write_text("# fixture\n")
+            self.record(BASE, RECIPE2, **{name: value})
+            with self.assertRaises(c.CatalogError, msg=name):
+                self.records()
+        (self.root / c.TESTED).write_text("# fixture\n")
+        self.record(BASE, RECIPE2, cloud_init_sha256="0" * 64)                                           # well formed and of another input: an earlier run
+        current, earlier, _, _ = self.records()
+        self.assertEqual((len(current), len(earlier)), (0, 1))
+
+    def test_next_to_a_download_the_run_is_of_that_archive_whatever_the_order_of_the_records(self):
+        base, app = {"id": BASE}, {"name": "x", "release": "1", "revision": "r1"}
+        def run(archive, report): return {"base": BASE, "application": "x/1-r1", "evidence": report, "base_inputs": {"archive_sha256": archive} if archive else {}}
+        first, second, plain = run("a" * 64, "first.md"), run("b" * 64, "second.md"), run(None, "inputs.md")
+        for records in ([first, second, plain], [plain, second, first]):
+            self.assertEqual(c.evidence(records, base, app, {"sha256": "b" * 64}), "second.md")
+            self.assertEqual(c.evidence(records, base, app, {"sha256": "c" * 64}), "inputs.md")               # no run of that archive: the one of the inputs alone
+        self.assertEqual((c.evidence([first, second], base, app, {"sha256": "c" * 64}), c.recorded([first, second], base, app, {"sha256": "c" * 64})), (None, False))
+        self.assertTrue(c.recorded([first, second], base, app, {"sha256": "a" * 64}))
+        self.assertEqual(c.evidence([first, second], base, app), "first.md")                                  # no download: a base built on the Mac
+
     def test_a_recorded_run_counts_for_exactly_its_files_and_inputs(self):
         (self.root / c.TESTED).write_text("# fixture\n")
         self.record(BASE, RECIPE2, builder_commit="5" * 40, archive_sha256="6" * 64)                    # what a run may also name
@@ -1158,6 +1186,8 @@ class TestedCombinations(Copy):
                          [(True, True), (False, False), (False, False), (True, True), (True, True), (False, False)])     # one distribution's run says nothing about the other
         self.assertEqual([json.loads(files[f"{p}/parameters.json"])["reference_base"]["tested_with_this_application"] for p in (RECIPE2, RECIPE, MLX2, MLX)], [True, True, True, False])
         self.assertIn("Results</a>", section(files["index.html"], BASE))
+        offers = {(path, o["id"]): o["results"] for path in (RECIPE2, RECIPE) for o in page_data(files[f"{path}/index.html"])["bases"]}
+        self.assertTrue(offers[(RECIPE2, BASE)].endswith("/" + RESULTS[BASE]) and offers[(RECIPE, DEB)].endswith("/" + RESULTS[DEB]) and RESULTS[BASE] != RESULTS[DEB])
         self.assertNotIn("this revision has no published test on it yet", files[f"{RECIPE2}/index.html"])
         self.assertIn("this revision has no published test on it yet", files[f"{MLX}/index.html"])
         # The recipe changes under its name: the record stays as the record of the earlier files and counts for nothing.

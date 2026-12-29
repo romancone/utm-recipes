@@ -68,6 +68,9 @@ BUILD_TOML = {"tools": {"mise": {"version", "url", "sha256", "archive_binary"}, 
 TESTED = "docs/results/tested.toml"
 TESTED_KEYS = {"base", "base_inputs", "application", "application_files", "runtime", "backend", "evidence"}
 TESTED_EXTRA_INPUTS = {"builder_commit": HEX40, "archive_sha256": HEX64}
+# The form of every input a record may name. A value of another form is no input of any base, now or earlier.
+TESTED_INPUT_FORMS = {"source_sha256": HEX64, "source_sha512": HEX128, "cloud_init_sha256": HEX64, "restore_build": r"[0-9]{2}[A-Z][0-9]{1,4}[a-z]?",
+                      "restore_sha256": HEX64, "build_config_sha256": HEX64, **TESTED_EXTRA_INPUTS}
 # What a macOS application may hold, and what it must hold. Three files is the limit for every recipe.
 MACOS_APP_FILES = ("mise.toml", ".env.example", "uv.lock")
 MACOS_APP_REQUIRED = {"llama.cpp": ("mise.toml", ".env.example")}
@@ -150,7 +153,9 @@ const asked = /^#base=(.+)$/.exec(location.hash || '');
 if (asked) {
   let id = asked[1];
   try { id = decodeURIComponent(id); } catch (error) { /* shown as it was written */ }
-  if (known(id)) { explicit = id; $('base').value = id; } else rejected = id;
+  // A refused choice leaves nothing selected: the empty option stands there, so that choosing any base, the only
+  // one included, is a change.
+  if (known(id)) { explicit = id; $('base').value = id; } else { rejected = id; $('base').value = ''; }
 }
 function state() {
   const overrides = [], secrets = [];
@@ -238,6 +243,7 @@ function render() {
 document.querySelectorAll('[data-key], [data-secret]').forEach((e) => e.addEventListener('input', render));
 for (const id of ['name', 'output', 'own']) $(id).addEventListener('input', render);
 $('base').addEventListener('change', () => {
+  if (!known($('base').value)) return;
   explicit = $('base').value;
   rejected = null;
   if (typeof history !== 'undefined' && history.replaceState) history.replaceState(null, '', '#base=' + encodeURIComponent(explicit));
@@ -456,18 +462,31 @@ def title(base):
     return f"{SYSTEMS[base['os']]['title']} {base['release']} ARM64 {base['revision']}"
 
 
-def evidence(records, base, app=None):
-    """The results file of a run that matches the catalog: of exactly this application revision on this base, or
-    without an application of any run on this base. None when there is no such record."""
-    for r in records:
-        if r["base"] == base["id"] and (app is None or r["application"] == identifier(app)):
-            return r["evidence"]
-    return None
+def matching(records, base, app=None, release=None):
+    """The record of a run that matches the catalog: of exactly this application revision on this base, or without
+    an application of any run on this base. None when there is no such record.
+
+    Where a download of the base is published, the run must be of that archive: a record that names the archive is
+    taken first, then one that names none and so stands for the inputs alone. A record of another archive of the
+    same inputs is a run of something else than the download, and is not shown next to it. The order of the file
+    never decides between two archives."""
+    found = [r for r in records if r["base"] == base["id"] and (app is None or r["application"] == identifier(app))]
+    if release:
+        archive = lambda r: r["base_inputs"].get("archive_sha256")
+        found = [r for r in found if archive(r) == release["sha256"]] + [r for r in found if archive(r) is None]
+    return found[0] if found else None
 
 
-def recorded(records, base, app):
-    """Whether the records that match the catalog hold a run of exactly this application revision on exactly this base."""
-    return any((r["base"], r["application"]) == (base["id"], identifier(app)) for r in records)
+def evidence(records, base, app=None, release=None):
+    """The results file of the matching record, or None."""
+    record = matching(records, base, app, release)
+    return record and record["evidence"]
+
+
+def recorded(records, base, app, release=None):
+    """Whether the records that match the catalog hold a run of exactly this application revision on exactly this
+    base and, where a download is published, on that archive or on the inputs alone."""
+    return matching(records, base, app, release) is not None
 
 
 def base_inputs(base):
@@ -788,7 +807,7 @@ class Repo:
             where = f"{where} ({record['application']} on {record['base']})"
             wanted, inputs, files = base_inputs(base), record["base_inputs"], record["application_files"]
             need(isinstance(inputs, dict) and set(wanted) <= set(inputs) and set(inputs) - set(wanted) <= set(TESTED_EXTRA_INPUTS)
-                 and all(isinstance(v, str) and v for v in inputs.values()) and all(re.fullmatch(p, inputs[k]) for k, p in TESTED_EXTRA_INPUTS.items() if k in inputs),
+                 and all(isinstance(v, str) and re.fullmatch(TESTED_INPUT_FORMS[k], v) for k, v in inputs.items()),
                  f"{where}: base_inputs names {', '.join(wanted)} and, where known, {' and '.join(TESTED_EXTRA_INPUTS)}")
             need(isinstance(files, dict) and files and all(isinstance(v, str) and re.fullmatch(HEX64, v) for v in files.values()),
                  f"{where}: application_files names each file of the recipe with its SHA-256")
@@ -850,9 +869,10 @@ class Repo:
         blob, found = f"{REPOSITORY}/blob/{commit}/", []
         for base in eligible(app, bases):
             # The results of the run that matches, or else the earlier results kept under the base's name.
-            earlier, release, matching = self.root / f"docs/results/{base['id']}.md", releases.get(base["id"]), evidence(current, base, app)
-            found.append({"id": base["id"], "title": title(base), "tested": recorded(current, base, app),
-                          "results": blob + matching if matching else blob + self.rel(earlier) if earlier.is_file() else None,
+            earlier, release = self.root / f"docs/results/{base['id']}.md", releases.get(base["id"])
+            results = evidence(current, base, app, release)
+            found.append({"id": base["id"], "title": title(base), "tested": recorded(current, base, app, release),
+                          "results": blob + results if results else blob + self.rel(earlier) if earlier.is_file() else None,
                           "local_only": base["platform"] == "macos", "guide": blob + SYSTEMS[base["os"]]["guide"],
                           "download": release and {"url": release["url"], "open": "utm://downloadVM?url=" + urllib.parse.quote(release["url"], safe=""), "file": release["file"],
                                                    "size": f"{release['size'] / 1e9:.1f} GB", "sha256": release["sha256"], "manifest": release["manifest"]}})
@@ -869,7 +889,7 @@ class Repo:
                 "settings": application["settings"], "interfaces": application["interfaces"], "name": re.sub(r"[^a-z0-9]+", "-", app["name"].lower()).strip("-")}
         guide = (self.root / f"apps/{app['os']}/{app['name']}/README.md").read_text()
         revisions = "".join(f'<option value="../{a["release"]}-{a["revision"]}/"{" selected" if a is app else ""}>{html.escape(a["release"] + "-" + a["revision"])}</option>' for a in family)
-        choices = "".join(f'<option value="{o["id"]}"{" selected" if o["id"] == base["id"] else ""}>{html.escape(o["title"])}</option>' for o in offers)
+        choices = '<option value="" hidden disabled>Choose a base</option>' + "".join(f'<option value="{o["id"]}"{" selected" if o["id"] == base["id"] else ""}>{html.escape(o["title"])}</option>' for o in offers)
         ports = {i["port_variable"] for i in app["interfaces"]}  # shown in every address and forwarded: never a secret
         rows = "".join(
             f'<tr><th><label for="s-{k}">{k}</label></th><td><input id="s-{k}" data-key="{k}" value="{html.escape(v, quote=True)}" autocomplete="off" spellcheck="false"></td>'
@@ -993,14 +1013,14 @@ class Repo:
         rows.append(("Build recipe", f'{link(blob + document["path"], document["name"])}, SHA-256 <code>{document["sha256"]}</code>'))
         if release:
             rows.append(("Built", f'{html.escape(release["built"])} with {link("https://github.com/romancone/utm-cli/commit/" + release["builder"], "utm-cli " + release["builder"][:7])}'))
-        tested = any(r["base"] == tag for r in current)
+        tested = evidence(current, base, None, release)
         rows += [("Build yourself", f'<pre>utm-cli build --base {tag} \\\n  --catalog-commit {commit} \\\n  --output {OUTPUT}/{tag}</pre>'
                                     f'With utm-cli {CLI_VERSION} or later ({link(CLI_INSTALL, "install")}) and no checkout of any repository.{build} '
                                     f'Then <code>utm-cli create &lt;name&gt; --base {OUTPUT}/{tag}/{tag}.utm</code> makes a VM from your build. {link(blob + rules["guide"], "Build guide")}'),
-                 ("Tested", link(blob + evidence(current, base), "Results") if tested else
+                 ("Tested", link(blob + tested, "Results") if tested else
                             "Not tested with these inputs yet. " + link(blob + self.rel(results), "Results of an earlier build under this name") if results.is_file() else "Not tested yet")]
         for app in (a for a in apps if a["os"] == base["platform"]):
-            note = "tested on this VM" if recorded(current, base, app) else "not tested on this VM"
+            note = "tested on this VM" if recorded(current, base, app, release) else "not tested on this VM"
             pins = "; ".join(f"<code>{html.escape(p)}</code>" for p in app["pins"])
             backend = f' {html.escape(app["backend"])}.' if "backend" in app else ""
             rows.append(("Optional", f'<a href="{app["path"]}/#base={tag}">{html.escape(app["name"] + " " + app["release"] + "-" + app["revision"])}</a> ({", ".join(app["files"])}), {note}.{backend} Pins: {pins}'))
