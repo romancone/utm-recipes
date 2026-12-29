@@ -746,6 +746,16 @@ class Integrity(Copy):
         self.edit(f"{RECIPE}/.env.example", "CONTEXT_SIZE=4096", "CONTEXT_SIZE=8192")
         self.commit()
         self.assertEqual((self.repo.freeze(), self.repo.freeze("target")), (False, True))
+        self.fails("the freeze is in force in target and cannot be set back to false", self.repo.check, "target")
+        # Setting it back is refused on its own as well, with nothing else changed.
+        self.git("reset", "-q", "--hard", "target")
+        self.freeze(False)
+        self.commit()
+        self.fails("the freeze is in force in target and cannot be set back to false", self.repo.check, "target")
+        # A change under a freeze that stays in force is held to it.
+        self.git("reset", "-q", "--hard", "target")
+        self.edit(f"{RECIPE}/.env.example", "CONTEXT_SIZE=4096", "CONTEXT_SIZE=8192")
+        self.commit()
         self.fails(f"{RECIPE}: this revision exists in target and was changed", self.repo.check, "target")
         # The change that switches the freeze on is held to it at once.
         self.git("reset", "-q", "--hard", "target")
@@ -879,7 +889,10 @@ class ApplicationPages(Copy):
                 resolved = Path("/" + name).parent.joinpath(target).resolve().as_posix().lstrip("/") if target else name
                 resolved = (resolved + "/index.html").lstrip("/") if target.endswith("/") or resolved == "" else resolved
                 self.assertIn(resolved, files, f"{name}: {href}")
-                if anchor:
+                if anchor.startswith("base="):
+                    # Not a place in the page: the base its reader arrives with. It must be one the page offers.
+                    self.assertIn(anchor[5:], [b["id"] for b in page_data(files[resolved])["bases"]], f"{name}: {href}")
+                elif anchor:
                     self.assertIn(f'id="{anchor}"', files[resolved], f"{name}: {href}")
 
     def test_parameters_are_what_the_pinned_files_say_and_nothing_else(self):
@@ -1115,7 +1128,7 @@ class TestedCombinations(Copy):
         """What the site says about one application revision on one base: on the first page, on the application's
         page and, when that base is the reference, in the export."""
         offer = next(o for o in page_data(files[f"{path}/index.html"])["bases"] if o["id"] == tag)
-        row = re.search(rf'{re.escape(path)}/">[^<]+</a> \([^)]*\), ((?:not )?tested) on this VM', section(files["index.html"], tag))[1]
+        row = re.search(rf'{re.escape(path)}/#base={re.escape(tag)}">[^<]+</a> \([^)]*\), ((?:not )?tested) on this VM', section(files["index.html"], tag))[1]
         return offer["tested"], row == "tested"
 
     def test_the_committed_records_are_well_formed_and_count_only_for_the_inputs_they_name(self):

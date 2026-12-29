@@ -250,8 +250,9 @@ document.querySelectorAll('[data-reset]').forEach((b) => b.addEventListener('cli
   field(key).value = defaults[key];
   render();
 }));
-// Another revision is another page. A base the reader chose goes with them; the page's own default does not.
-$('revision').addEventListener('change', (e) => { location.href = e.target.value + (explicit ? '#base=' + encodeURIComponent(explicit) : ''); });
+// Another revision is another page. A base the reader asked for goes with them, a refused one included, so it
+// stays refused there; the page's own default does not.
+$('revision').addEventListener('change', (e) => { const kept = explicit || rejected; location.href = e.target.value + (kept ? '#base=' + encodeURIComponent(kept) : ''); });
 async function copy(text, status) {
   if (!text) { $(status).textContent = 'Choose a base first.'; return; }
   try { await navigator.clipboard.writeText(text); $(status).textContent = 'Copied.'; }
@@ -453,6 +454,15 @@ def identifier(app):
 
 def title(base):
     return f"{SYSTEMS[base['os']]['title']} {base['release']} ARM64 {base['revision']}"
+
+
+def evidence(records, base, app=None):
+    """The results file of a run that matches the catalog: of exactly this application revision on this base, or
+    without an application of any run on this base. None when there is no such record."""
+    for r in records:
+        if r["base"] == base["id"] and (app is None or r["application"] == identifier(app)):
+            return r["evidence"]
+    return None
 
 
 def recorded(records, base, app):
@@ -683,6 +693,7 @@ class Repo:
         keeps its whole tree, hidden files included, and every source record its key and value. New revisions, new
         source records and the application guides stay free."""
         need(self.git("rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}", check=False), f"{ref}: no such commit to compare with")
+        need(self.freeze() or not self.freeze(ref), f"{FREEZE}: the freeze is in force in {ref} and cannot be set back to false")
         if not (self.freeze() or self.freeze(ref)):
             return False
         need(not self.git("status", "--porcelain", "--", "base-image", "apps").strip(), "base-image/ and apps/: commit the changes before comparing with " + ref)
@@ -838,9 +849,10 @@ class Repo:
         tested on it, the results there are, and the download, which exists only for a verified release."""
         blob, found = f"{REPOSITORY}/blob/{commit}/", []
         for base in eligible(app, bases):
-            results, release = self.root / f"docs/results/{base['id']}.md", releases.get(base["id"])
+            # The results of the run that matches, or else the earlier results kept under the base's name.
+            earlier, release, matching = self.root / f"docs/results/{base['id']}.md", releases.get(base["id"]), evidence(current, base, app)
             found.append({"id": base["id"], "title": title(base), "tested": recorded(current, base, app),
-                          "results": blob + self.rel(results) if results.is_file() else None,
+                          "results": blob + matching if matching else blob + self.rel(earlier) if earlier.is_file() else None,
                           "local_only": base["platform"] == "macos", "guide": blob + SYSTEMS[base["os"]]["guide"],
                           "download": release and {"url": release["url"], "open": "utm://downloadVM?url=" + urllib.parse.quote(release["url"], safe=""), "file": release["file"],
                                                    "size": f"{release['size'] / 1e9:.1f} GB", "sha256": release["sha256"], "manifest": release["manifest"]}})
@@ -985,13 +997,13 @@ class Repo:
         rows += [("Build yourself", f'<pre>utm-cli build --base {tag} \\\n  --catalog-commit {commit} \\\n  --output {OUTPUT}/{tag}</pre>'
                                     f'With utm-cli {CLI_VERSION} or later ({link(CLI_INSTALL, "install")}) and no checkout of any repository.{build} '
                                     f'Then <code>utm-cli create &lt;name&gt; --base {OUTPUT}/{tag}/{tag}.utm</code> makes a VM from your build. {link(blob + rules["guide"], "Build guide")}'),
-                 ("Tested", link(blob + self.rel(results), "Results") if tested else
+                 ("Tested", link(blob + evidence(current, base), "Results") if tested else
                             "Not tested with these inputs yet. " + link(blob + self.rel(results), "Results of an earlier build under this name") if results.is_file() else "Not tested yet")]
         for app in (a for a in apps if a["os"] == base["platform"]):
             note = "tested on this VM" if recorded(current, base, app) else "not tested on this VM"
             pins = "; ".join(f"<code>{html.escape(p)}</code>" for p in app["pins"])
             backend = f' {html.escape(app["backend"])}.' if "backend" in app else ""
-            rows.append(("Optional", f'<a href="{app["path"]}/">{html.escape(app["name"] + " " + app["release"] + "-" + app["revision"])}</a> ({", ".join(app["files"])}), {note}.{backend} Pins: {pins}'))
+            rows.append(("Optional", f'<a href="{app["path"]}/#base={tag}">{html.escape(app["name"] + " " + app["release"] + "-" + app["revision"])}</a> ({", ".join(app["files"])}), {note}.{backend} Pins: {pins}'))
         return "\n".join([*out, "<table>", *(f"<tr><th>{name}</th><td>{value}</td></tr>" for name, value in rows), "</table>"])
 
 
