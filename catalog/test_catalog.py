@@ -2,7 +2,7 @@
 """Offline tests of catalog.py: python3 catalog/test_catalog.py
 
 Each test works on a temporary copy of this repository. Needs git, Docker Compose and sh; no daemon, no network and
-nothing of macOS.
+nothing of macOS. The test of the page's script also needs node and is skipped without it.
 """
 import hashlib
 import json
@@ -21,13 +21,32 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, str(HERE))
 import catalog as c  # noqa: E402
 
-BASE, RECIPE = "ubuntu-26.04-arm64-r1", "apps/ubuntu/llama.cpp/b13499-r1"
-CLOUD_INIT = "base-image/ubuntu/26.04/r1/cloud-init.yaml"
-MAC, MAC_SOURCES, BUILD_TOML = "macos-27-arm64-r1", "base-image/macos/sources", "base-image/macos/27/r1/build.toml"
+BASE, DEB, MAC = "ubuntu-26.04-arm64-r1", "debian-13-arm64-r1", "macos-27-arm64-r1"
+SOURCES = {system: f"base-image/{system}/sources" for system in c.SYSTEMS}
+CLOUD_INIT, DEB_CLOUD_INIT, BUILD_TOML = "base-image/ubuntu/26.04/r1/cloud-init.yaml", "base-image/debian/13/r1/cloud-init.yaml", "base-image/macos/27/r1/build.toml"
+INPUTS = {BASE: CLOUD_INIT, DEB: DEB_CLOUD_INIT, MAC: BUILD_TOML}
+RECIPE, RECIPE2 = "apps/linux/llama.cpp/b13499-r1", "apps/linux/llama.cpp/b13499-r2"
 LLAMA, MLX = "apps/macos/llama.cpp/b13526-r1", "apps/macos/mlx-lm/0.32.2-r1"
-RECIPE2, LLAMA2, MLX2 = "apps/ubuntu/llama.cpp/b13499-r2", "apps/macos/llama.cpp/b13526-r2", "apps/macos/mlx-lm/0.32.2-r2"
-GUIDE = "apps/ubuntu/llama.cpp/README.md"
-ZIP = f"https://github.com/romancone/utm-recipes/releases/download/{BASE}/{BASE}-utm.zip"
+LLAMA2, MLX2 = "apps/macos/llama.cpp/b13526-r2", "apps/macos/mlx-lm/0.32.2-r2"
+GUIDE = "apps/linux/llama.cpp/README.md"
+RESULTS = {BASE: "docs/results/ubuntu-26.04-arm64-r1.md", DEB: "docs/results/ubuntu-26.04-arm64-r1.md", MAC: "docs/results/macos-27-arm64-r1.md"}
+
+
+DOWNLOADS = "utm-recipes/releases/download"                                                         # where a release of a base is, and nothing else of the site
+
+
+def archive(tag):
+    return f"https://github.com/romancone/{DOWNLOADS}/{tag}/{tag}-utm.zip"
+
+
+def section(page, tag):
+    """What the first page says about one base."""
+    return page.split(f'<h2 id="{tag}">')[1].split('<h2 id="')[0]
+
+
+def page_data(page):
+    """The data an application page gives its script."""
+    return json.loads(re.search(r'<script type="application/json" id="data">(.*?)</script>', page, re.S)[1].replace("<\\/", "</"))
 
 
 class Copy(unittest.TestCase):
@@ -46,7 +65,7 @@ class Copy(unittest.TestCase):
 
     def commit(self):
         self.git("add", "-A")
-        self.git("commit", "-q", "-m", "test")
+        self.git("commit", "-q", "--allow-empty", "-m", "test")
         return self.git("rev-parse", "HEAD")
 
     def edit(self, path, old, new):
@@ -54,51 +73,144 @@ class Copy(unittest.TestCase):
         self.assertIn(old, text)
         (self.root / path).write_text(text.replace(old, new, 1))
 
-    def untested(self, name):
-        """Removes the records of an application or a base: what a test changes is not what was run."""
+    def base(self, tag):
+        return next(b for b in self.repo.bases() if b["id"] == tag)
+
+    def unrecorded(self, name):
+        """Removes the records of an application or a base: a record must name something the catalog still has."""
         blocks = (self.root / c.TESTED).read_text().split("\n[[tested]]\n")
         (self.root / c.TESTED).write_text("\n[[tested]]\n".join(b for b in blocks if f'= "{name}"\n' not in b))
+
+    def record(self, tag, path, **more):
+        """Adds the record of a run of exactly this recipe on exactly this base, with the inputs the copy has now. It
+        is a fixture: it stands for a run, and exists only in the temporary copy."""
+        base, app = self.base(tag), next(a for a in self.repo.apps() if a["path"] == path)
+        lines = ["", "[[tested]]", f'base = "{tag}"', f'application = "{c.identifier(app)}"', f'runtime = "{app["runtime"]}"',
+                 f'backend = "{c.PLATFORMS[base["platform"]]["backend"]}"', f'evidence = "{RESULTS[tag]}"', "", "[tested.base_inputs]",
+                 *(f'{k} = "{v}"' for k, v in {**c.base_inputs(base), **more}.items()), "", "[tested.application_files]", *(f'"{k}" = "{v}"' for k, v in app["hashes"].items()), ""]
+        with open(self.root / c.TESTED, "a") as f:
+            f.write("\n".join(lines))
 
     def fails(self, text, call, *args, **kwargs):
         with self.assertRaises(c.CatalogError) as raised:
             call(*args, **kwargs)
         self.assertIn(text, str(raised.exception))
 
-    def build(self, **manifest):
-        """A release folder with a small stand-in archive and the public manifest of the committed recipe."""
-        base, assets = self.repo.bases()[0], self.tmp / "assets"
-        assets.mkdir()
-        (assets / f"{BASE}-utm.zip").write_bytes(b"archive")
-        (assets / f"{BASE}.manifest.json").write_text(json.dumps({
-            "os": "ubuntu", "release": "26.04", "arch": "arm64", "revision": "r1", "built_utc": "2026-12-22T22:25:27Z",
+    def build(self, tag=BASE, **manifest):
+        """A release folder for one Linux base, with a small stand-in archive and the public manifest of the committed
+        recipe: ten values, with the one source digest of its guest."""
+        base, assets = self.base(tag), self.tmp / "assets" / tag
+        digest = c.SYSTEMS[base["os"]]["digest"]
+        assets.mkdir(parents=True)
+        (assets / f"{tag}-utm.zip").write_bytes(b"archive")
+        (assets / f"{tag}.manifest.json").write_text(json.dumps({
+            "os": base["os"], "release": base["release"], "arch": "arm64", "revision": base["revision"], "built_utc": "2026-12-22T22:25:27Z",
             "sha256": hashlib.sha256(b"archive").hexdigest(),
-            "recipe": {"commit": self.git("rev-parse", "HEAD"), "source_sha256": base["source"]["sha256"], "cloud_init_sha256": base["cloud_init"]["sha256"]},
-            "builder": {"commit": re.search(r"[0-9a-f]{40}", (self.root / "docs/build.md").read_text())[0]},
+            "recipe": {"commit": self.git("rev-parse", "HEAD"), f"source_{digest}": base["source"][digest], "cloud_init_sha256": base["input"]["sha256"]},
+            "builder": {"commit": "b" * 40},
             **manifest}))
         return assets
 
-    def files(self, assets=None):
-        return self.repo.site(lambda tag: c.local(tag, assets) if assets else None)
+    def unbuild(self):
+        shutil.rmtree(self.tmp / "assets")
 
-    def site(self, assets=None):
-        files, problems = self.files(assets)
+    def files(self):
+        """The site, with the releases that build() made: each tag has its own folder, as each has its own release."""
+        return self.repo.site(lambda tag: c.local(tag, self.tmp / "assets" / tag))
+
+    def site(self):
+        files, problems = self.files()
         return files["index.html"], problems
+
+    def offered(self, files):
+        """Every place of the site that offers a download: none of them may exist for a release that does not match."""
+        return sorted(name for name, text in files.items() if "utm://" in text or DOWNLOADS in text)
 
 
 class Recipes(Copy):
     def test_committed_recipes(self):
-        bases, apps, tags = self.repo.check()
-        self.assertEqual(([b["id"] for b in bases], [a["path"] for a in apps], tags), ([BASE, MAC], [LLAMA2, LLAMA, MLX2, MLX, RECIPE2, RECIPE], []))
+        bases, apps, frozen = self.repo.check()
+        self.assertEqual(([b["id"] for b in bases], [a["path"] for a in apps], frozen), ([BASE, DEB, MAC], [RECIPE2, RECIPE, LLAMA2, LLAMA, MLX2, MLX], None))
+        self.assertEqual([(b["os"], b["platform"], b["input"]["path"]) for b in bases], [("ubuntu", "linux", CLOUD_INIT), ("debian", "linux", DEB_CLOUD_INIT), ("macos", "macos", BUILD_TOML)])
+        self.assertEqual({a["os"] for a in apps}, {"linux", "macos"})
+        # A record holds the publisher's build, the address and the one digest of its guest, and nothing else.
+        self.assertEqual([sorted(b["source"]) for b in bases], [["build", "sha256", "url"], ["build", "sha512", "url"], ["build", "sha256", "url"]])
+        self.assertEqual([len(b["source"][c.SYSTEMS[b["os"]]["digest"]]) for b in bases], [64, 128, 64])
 
-    def test_missing_or_broken_pins(self):
-        sources = self.root / "base-image/ubuntu/sources"
-        line = sources.read_text()
-        for broken, message in ((line.replace("sha256:", "sha256:zz"), "expected"), (line.replace("20261212 ", "20261213 "), "not the one of serial"),
-                                (line.replace("cloud-images.ubuntu.com", "example.com"), "not a Canonical"), (line + line, "pinned twice"), ("", "no pin for 26.04")):
-            sources.write_text(broken)
-            self.fails(message, self.repo.check)
-        sources.write_text(line + line.replace("-r1=", "-r2="))
-        self.fails("no recipe folder for ubuntu-26.04-arm64-r2", self.repo.check)
+    def test_missing_conflicting_or_mismatched_source_pins(self):
+        for system, rules in c.SYSTEMS.items():
+            sources = self.root / SOURCES[system]
+            text = sources.read_text()
+            key = re.search(r'^\["(.+)"\]$', text, re.M)[1]
+            digest, other = rules["digest"], "sha512" if rules["digest"] == "sha256" else "sha256"
+            record, build = text[text.index("["):], re.search(r'^build = "(.+)"$', text, re.M)[1]
+            line = re.search(rf'^{digest} = ".+"\n', text, re.M)[0]
+            cases = [(text.replace(line, ""), f"the source digest {digest} is missing"),
+                     (text.replace(f'{digest} = "', f'{digest} = "z'), "lowercase hex digits"),
+                     (text.replace(line, line.upper().replace(digest.upper(), digest)), "lowercase hex digits"),
+                     (text.replace(line, line[:-10] + '"\n'), "lowercase hex digits"),
+                     (text.replace(f'{digest} = "', f'{other} = "'), f"{other} is not the digest of this guest"),
+                     (text + f'{other} = "{"0" * (128 if other == "sha512" else 64)}"\n', "sha256 and sha512 are both given"),
+                     (text + f'builder_commit = "{"5" * 40}"\n', "unknown key builder_commit"),
+                     (text + 'builder = "https://github.com/romancone/utm-cli"\n', "no builder pin"),
+                     (text + 'version = "1"\n', "unknown key version"),
+                     (text.replace("https://", "http://"), "not an https address"),
+                     (text.replace(f'build = "{build}"\n', ""), "expected build, url"),
+                     (text.replace(f'build = "{build}"', "build = 7"), "every value is a string"),
+                     (text.replace(f'["{key}"]', f'["{key.replace("arm64", "amd64")}"]'), "expected a table"),
+                     (text.replace(f'["{key}"]', '["latest"]'), "expected a table"),
+                     (text.replace(f'["{key}"]', f'["{key}"]\nnote = 1\n["{key}"]'), SOURCES[system]),                  # the same key twice
+                     (text + record, SOURCES[system]),
+                     ("", "no pin"), (text.replace(f'["{key}"]', f'["{key[:-1]}2"]'), f"no pin for {key}")]
+            if "." in key:                                                                              # unquoted, a dotted release is two keys
+                cases.append((text.replace(f'["{key}"]', f'[{key}]'), "expected a table"))
+            cases += {"ubuntu": [(text.replace(f'build = "{build}"', 'build = "20261213"'), "not the one of serial 20261213"),
+                                 (text.replace("cloud-images.ubuntu.com", "example.com"), "not a Canonical"),
+                                 (text.replace(f'build = "{build}"', 'build = "resolute"'), "Canonical serial")],
+                      "debian": [(text.replace(f'build = "{build}"', 'build = "20261217"'), "full Debian build identifier"),
+                                 (text.replace(f'build = "{build}"', 'build = "20261218-2700"'), "not Debian's generic ARM64 cloud image of Debian 13, build 20261218-2700"),
+                                 (text.replace("generic-arm64", "genericcloud-arm64"), "not Debian's generic ARM64 cloud image"),
+                                 (text.replace("cloud.debian.org", "example.com"), "not Debian's generic ARM64 cloud image")],
+                      "macos": [(text.replace(f'build = "{build}"', 'build = "26C91"'), "not Apple's restore image of macOS 27, build 26C91"),
+                                (text.replace("UniversalMac_27.3", "UniversalMac_26.3"), "not Apple's restore image of macOS 27"),
+                                (text.replace("updates.cdn-apple.com", "example.com"), "not Apple's restore image"),
+                                (text.replace(f'build = "{build}"', 'build = "27.3"'), "macOS build")]}[system]
+            for broken, message in cases:
+                with self.subTest(system=system, message=message):
+                    sources.write_text(broken)
+                    self.fails(message, self.repo.check)
+            sources.write_text(text + record.replace(f'["{key}"]', f'["{key[:-1]}2"]'))
+            self.fails(f"no recipe folder for {system}-{key[:-1]}2", self.repo.check)
+            sources.unlink()
+            self.fails(f"the source records of {rules['title']} are missing", self.repo.check)
+            sources.write_text(text)
+            self.repo.check()
+
+    def test_a_base_revision_holds_its_one_build_input_and_nothing_else(self):
+        for tag, path in INPUTS.items():
+            document, folder = self.root / path, (self.root / path).parent
+            other = "build.toml" if document.name == "cloud-init.yaml" else "cloud-init.yaml"
+            for name in (other, "user-data", "meta-data", "sources", ".hidden", "notes.md", "nested/file"):
+                with self.subTest(base=tag, extra=name):
+                    target = folder / name
+                    target.parent.mkdir(exist_ok=True)
+                    target.write_text("x")
+                    self.fails("extra file", self.repo.check)
+                    target.unlink()
+                    if target.parent != folder:
+                        target.parent.rmdir()
+            text = document.read_text()
+            document.unlink()
+            self.fails(f"{folder.relative_to(self.root).as_posix()}: {document.name} is missing", self.repo.check)        # a pinned base without its input
+            document.symlink_to(self.root / "README.md")
+            self.fails("symlinks", self.repo.check)
+            document.unlink()
+            document.write_text(text)
+            (folder.parent.parent / "notes").write_text("x")
+            self.fails("extra file", self.repo.check)
+            (folder.parent.parent / "notes").unlink()
+        (self.root / "base-image/fedora").mkdir()
+        self.fails("expected exactly the folders debian, macos, ubuntu", self.repo.check)
 
     def test_container_image_without_digest(self):
         image = "ghcr.io/ggml-org/llama.cpp"
@@ -110,8 +222,7 @@ class Recipes(Copy):
         self.fails("outside loopback", self.repo.check)
 
     def test_extra_recipe_files(self):
-        for path in (f"{RECIPE}/run.sh", f"{RECIPE}/.hidden", f"{RECIPE}/nested/file", "base-image/ubuntu/26.04/r1/user-data", "base-image/ubuntu/notes",
-                     f"{LLAMA}/run.sh", f"{LLAMA}/.env", f"{LLAMA}/uv.lock", f"{MLX}/nested/file", "base-image/macos/27/r1/sources", "base-image/macos/notes"):
+        for path in (f"{RECIPE}/run.sh", f"{RECIPE}/.hidden", f"{RECIPE}/nested/file", f"{LLAMA}/run.sh", f"{LLAMA}/.env", f"{LLAMA}/uv.lock", f"{MLX}/nested/file"):
             target = self.root / path
             target.parent.mkdir(exist_ok=True)
             target.write_text("x")
@@ -120,14 +231,16 @@ class Recipes(Copy):
         (self.root / RECIPE / "link").symlink_to("compose.yaml")
         self.fails("symlinks", self.repo.check)
 
-    def test_released_files_stay_as_released(self):
-        self.git("tag", BASE)
-        self.assertEqual(self.repo.check()[2], [BASE])
-        self.edit(f"{RECIPE}/.env.example", "CONTEXT_SIZE=4096", "CONTEXT_SIZE=8192")
-        self.fails("changed since it was released", self.repo.check)
-        self.git("checkout", "-q", "--", ".")
-        self.edit("base-image/ubuntu/sources", "sha256:7", "sha256:8")
-        self.fails("a pin released", self.repo.check)
+    def test_linux_applications_have_one_home_shared_by_ubuntu_and_debian(self):
+        bases, apps, _ = self.repo.check()
+        linux = [a for a in apps if a["os"] == "linux"]
+        self.assertEqual(([a["path"] for a in linux], sorted(p.name for p in (self.root / "apps").iterdir())), ([RECIPE2, RECIPE], ["linux", "macos"]))
+        for app in linux:
+            self.assertEqual([b["id"] for b in c.eligible(app, bases)], [BASE, DEB])
+        self.assertEqual([b["id"] for b in c.eligible(next(a for a in apps if a["path"] == MLX2), bases)], [MAC])
+        # The former path is gone and not accepted beside the new one: no alias and no copy.
+        shutil.copytree(self.root / "apps/linux", self.root / "apps/ubuntu")
+        self.fails("apps/: expected exactly the folders linux, macos", self.repo.check)
 
     def test_empty_model_path(self):
         self.fails("LLAMA_MODEL", self.repo.compose, self.root / RECIPE, LLAMA_MODEL="")
@@ -140,79 +253,170 @@ class Recipes(Copy):
         self.assertEqual(after["environment"]["LLAMA_ARG_MODEL"], "/models/a.gguf")
 
 
-class Page(Copy):
+class Releases(Copy):
+    """Download and Open in UTM exist for a Linux base only while its exact release is there, complete and the same
+    as the recipe. Each case is run for Ubuntu and for Debian; the other one has no release meanwhile."""
+
     def test_matching_release(self):
-        page, problems = self.site(self.build())
-        self.assertEqual(problems, [])
-        opened = re.search(r'href="utm://downloadVM\?url=([^"]+)"', page)[1]
-        self.assertEqual((urllib.parse.unquote(opened), "%25" in opened, "/" in opened), (ZIP, False, False))
-        for address in (ZIP, ZIP.replace("-utm.zip", ".manifest.json")):
-            self.assertIn(f'href="{address}"', page)
-        self.assertIn(f"git -C utm-recipes checkout --detach {self.git('rev-parse', 'HEAD')}</code>", page)
-        self.assertIn(hashlib.sha256(b"archive").hexdigest(), page)
-        self.assertEqual(self.site(self.tmp / "assets")[0], page)
+        for tag, other in ((BASE, DEB), (DEB, BASE)):
+            with self.subTest(tag):
+                self.build(tag)
+                files, problems = self.files()
+                index, zip_url = files["index.html"], archive(tag)
+                mine = section(index, tag)
+                self.assertEqual(problems, [])
+                opened = re.search(r'href="utm://downloadVM\?url=([^"]+)"', mine)[1]
+                self.assertEqual((urllib.parse.unquote(opened), "%25" in opened, "/" in opened), (zip_url, False, False))       # the direct address, encoded once
+                for address in (zip_url, zip_url.replace("-utm.zip", ".manifest.json")):
+                    self.assertIn(f'href="{address}"', mine)
+                self.assertIn(hashlib.sha256(b"archive").hexdigest(), mine)
+                self.assertEqual((index.count("utm://downloadVM"), "utm://" in section(index, other), DOWNLOADS in section(index, other), DOWNLOADS in section(index, MAC)), (1, False, False, False))
+                # The application pages offer the same download for that base and for no other.
+                for path in (RECIPE, RECIPE2):
+                    offers = {o["id"]: o["download"] for o in page_data(files[f"{path}/index.html"])["bases"]}
+                    self.assertEqual((offers[other], offers[tag]["url"], urllib.parse.unquote(offers[tag]["open"]), offers[tag]["manifest"], offers[tag]["sha256"]),
+                                     (None, zip_url, "utm://downloadVM?url=" + zip_url, zip_url.replace("-utm.zip", ".manifest.json"), hashlib.sha256(b"archive").hexdigest()))
+                self.assertEqual(self.offered(files), [f"{RECIPE}/index.html", f"{RECIPE2}/index.html", "index.html"])
+                self.assertEqual(self.files()[0], files)
+                self.unbuild()
 
-    def test_without_a_release(self):
-        page, problems = self.site()
-        self.assertEqual((problems, "utm://" in page, "releases/download" in page), ([], False, False))
-        for text in ("Ubuntu 26.04 ARM64 r1", "serial 20261212", c.sha256(self.root / CLOUD_INIT), "docs/build.md", f"docs/results/{BASE}.md",
-                     f"git -C utm-recipes checkout --detach {self.git('rev-parse', 'HEAD')}</code>",
-                     "llama.cpp b13499-r1", ", tested on this VM", "@sha256:", "No verified download"):
-            self.assertIn(text, page)
+    def test_without_a_release_every_base_is_still_built_with_the_installed_tool(self):
+        files, problems = self.files()
+        page, commit = files["index.html"], self.git("rev-parse", "HEAD")
+        self.assertEqual((problems, self.offered(files)), ([], []))
+        for tag in (BASE, DEB, MAC):
+            mine = section(page, tag)
+            for text in (f"<pre>utm-cli build --base {tag} \\\n  --catalog-commit {commit} \\\n  --output {c.OUTPUT}/{tag}</pre>", f"utm-cli {c.CLI_VERSION} or later",
+                         "no checkout of any repository", f"--base {c.OUTPUT}/{tag}/{tag}.utm</code>", c.sha256(self.root / INPUTS[tag]), f"{c.SYSTEMS[tag.split('-')[0]]['guide']}\">Build guide</a>"):
+                self.assertIn(text, mine)
+            for absent in ("git clone", "git -C", "checkout --detach", "builder/", "--restore-url", "--source-commit"):
+                self.assertNotIn(absent, mine)
+        for text in ("Ubuntu 26.04 ARM64 r1", "serial 20261212", "SHA-256 <code>7fd0f52ad740e2ab", "llama.cpp b13499-r1", "@sha256:", "No verified download"):
+            self.assertIn(text, section(page, BASE))
+        for text in ("Debian 13 ARM64 r1", "build 20261217-2695", "SHA-512 <code>659b0c994ed75fc7", "llama.cpp b13499-r2", "No verified download"):
+            self.assertIn(text, section(page, DEB))
 
-    def test_mismatched_release(self):
-        good = json.loads((self.build() / f"{BASE}.manifest.json").read_text())
-        shutil.rmtree(self.tmp / "assets")
-        builds = {"cloud-init document": {"recipe": {**good["recipe"], "cloud_init_sha256": "0" * 64}},
-                  "source image": {"recipe": {**good["recipe"], "source_sha256": "0" * 64}},
-                  "recipe commit": {"recipe": {**good["recipe"], "commit": "0" * 40}},
-                  "archive SHA-256": {"sha256": "0" * 64}, "name": {"revision": "r2"}, "builder named": {"builder": {"commit": "0" * 40}},
-                  "public fields": {"packages": {}}, "exactly the public fields": {"builder": {"commit": "0" * 40, "version": "0.3.0"}},
-                  "the public fields;": {"sha256": 7}}
-        for what, manifest in builds.items():
-            page, problems = self.site(self.build(**manifest))
-            self.assertIn(what, problems[0])
-            self.assertNotIn("utm://", page)
-            self.assertNotIn("releases/download", page)
-            shutil.rmtree(self.tmp / "assets")
-        assets = self.build()
-        (assets / "SHA256SUMS").write_text("x")
-        self.assertIn("exactly", self.site(assets)[1][0])
-        (assets / "SHA256SUMS").unlink()
-        (assets / f"{BASE}-utm.zip").unlink()
-        self.assertIn("exactly", self.site(assets)[1][0])
-        (assets / f"{BASE}.manifest.json").write_text("not JSON")
-        (assets / f"{BASE}-utm.zip").write_bytes(b"archive")
-        self.assertIn("public fields", self.site(assets)[1][0])
+    def test_incomplete_release(self):
+        for tag in (BASE, DEB):
+            with self.subTest(tag):
+                assets = self.build(tag)
+                zip_file, manifest = assets / f"{tag}-utm.zip", assets / f"{tag}.manifest.json"
+                (assets / "SHA256SUMS").write_text("x")                                               # a third file
+                files, problems = self.files()
+                self.assertIn(f"{tag}: the release must hold exactly", problems[0])
+                self.assertEqual(self.offered(files), [])
+                (assets / "SHA256SUMS").unlink()
+                zip_file.unlink()                                                                     # the manifest without its archive
+                files, problems = self.files()
+                self.assertIn("exactly", problems[0])
+                self.assertEqual(self.offered(files), [])
+                # The archive without its manifest, as a release reports it.
+                asset = {"url": archive(tag), "size": 7, "sha256": hashlib.sha256(b"archive").hexdigest()}
+                self.assertEqual((self.repo.release(self.base(tag), {zip_file.name: asset})[0], self.repo.release(self.base(tag), {})[0]), (None, None))
+                self.assertIn("not nothing", self.repo.release(self.base(tag), {})[1])
+                zip_file.write_bytes(b"archive")
+                for text in ("not JSON", "[]", '"text"', json.dumps({k: v for k, v in json.loads(manifest.read_text()).items() if k != "built_utc"})):
+                    manifest.write_text(text)
+                    files, problems = self.files()
+                    self.assertIn("ten public fields", problems[0])
+                    self.assertEqual(self.offered(files), [])
+                self.unbuild()
+
+    def test_stale_or_mismatched_release(self):
+        for tag in (BASE, DEB):
+            good = json.loads((self.build(tag) / f"{tag}.manifest.json").read_text())
+            self.unbuild()
+            digest = c.SYSTEMS[tag.split("-")[0]]["digest"]
+            mine, foreign = f"source_{digest}", "source_sha512" if digest == "sha256" else "source_sha256"
+            source = good["recipe"][mine]
+            builds = {"cloud-init document": {"recipe": {**good["recipe"], "cloud_init_sha256": "0" * 64}},
+                      "source image": {"recipe": {**good["recipe"], mine: "0" * len(source)}},
+                      "recipe commit": {"recipe": {**good["recipe"], "commit": "0" * 40}},
+                      "archive SHA-256": {"sha256": "0" * 64}, "name": {"revision": "r2"}, "(name)": {"os": "debian" if tag == BASE else "ubuntu"},
+                      "builder commit": {"builder": {"commit": "main"}},
+                      # Exactly ten values: no other field, no missing one, and exactly the source digest of this guest.
+                      "ten public fields": {"packages": {}}, "ten public fields,": {"builder": {"commit": "0" * 40, "version": "0.5.0"}}, "ten public fields, with": {"sha256": 7},
+                      f"recipe.{mine} as the one source digest": {"recipe": {k: v for k, v in good["recipe"].items() if k != mine} | {foreign: source}},
+                      f"with recipe.{mine}": {"recipe": {**good["recipe"], foreign: "0" * 64}},
+                      "the one source digest": {"recipe": {k: v for k, v in good["recipe"].items() if k != mine}}}
+            for what, manifest in builds.items():
+                with self.subTest(tag=tag, what=what):
+                    self.build(tag, **manifest)
+                    files, problems = self.files()
+                    self.assertEqual(len(problems), 1)
+                    self.assertIn(what, problems[0])
+                    self.assertIn("no download is offered", problems[0])
+                    self.assertEqual(self.offered(files), [])
+                    self.assertIn("No verified download", section(files["index.html"], tag))
+                    self.unbuild()
 
     def test_recipe_changed_after_the_build(self):
-        assets = self.build()
-        self.edit(CLOUD_INIT, "package_upgrade: false", "package_upgrade: true")
-        self.untested(BASE)
-        self.commit()
-        page, problems = self.site(assets)
-        self.assertIn("cloud-init document", problems[0])
-        self.assertNotIn("utm://", page)
+        for tag in (BASE, DEB):
+            with self.subTest(tag):
+                self.build(tag)
+                self.edit(INPUTS[tag], "package_upgrade: false", "package_upgrade: true")
+                self.commit()
+                files, problems = self.files()
+                self.assertIn(f"{tag}: the release does not match this recipe (cloud-init document)", problems[0])
+                self.assertEqual(self.offered(files), [])
+                self.unbuild()
+
+    def test_a_source_record_changed_after_the_build(self):
+        for tag, digest in ((BASE, "sha256"), (DEB, "sha512")):
+            with self.subTest(tag):
+                self.build(tag)
+                first = re.search(rf'{digest} = "(.)', (self.root / SOURCES[tag.split("-")[0]]).read_text())[1]
+                self.edit(SOURCES[tag.split("-")[0]], f'{digest} = "{first}', f'{digest} = "{"1" if first == "0" else "0"}')
+                self.commit()
+                files, problems = self.files()
+                self.assertIn("(source image)", problems[0])
+                self.assertEqual(self.offered(files), [])
+                self.unbuild()
 
     def test_app_change_keeps_the_base(self):
-        assets, before = self.build(), self.repo.bases()
+        self.build()
+        before = self.repo.bases()
         self.edit(f"{RECIPE}/.env.example", "CONTEXT_SIZE=4096", "CONTEXT_SIZE=8192")
-        self.untested("llama.cpp/b13499-r1")
         self.commit()
         self.assertEqual(self.repo.bases(), before)
-        page, problems = self.site(assets)
-        self.assertEqual((problems, f'href="{ZIP}"' in page), ([], True))
+        page, problems = self.site()
+        self.assertEqual((problems, f'href="{archive(BASE)}"' in page), ([], True))
 
-    def test_another_revision_gets_no_download(self):
-        assets = self.build()
-        shutil.copytree(self.root / "base-image/ubuntu/26.04/r1", self.root / "base-image/ubuntu/26.04/r2")
-        sources = self.root / "base-image/ubuntu/sources"
-        sources.write_text(sources.read_text() + sources.read_text().replace("-r1=", "-r2="))
-        self.commit()
-        page, problems = self.site(assets)
-        newer, older = page.split('<h2 id="ubuntu-26.04-arm64-r1">')
-        older = older.split('<h2 id="macos-')[0]
-        self.assertEqual((problems, "utm://" in newer, "No verified download" in newer, "Not tested yet" in newer, "utm://" in older), ([], False, True, True, True))
+    def test_another_revision_gets_no_download_and_no_other_archive_stands_in(self):
+        for tag, system, release in ((BASE, "ubuntu", "26.04"), (DEB, "debian", "13")):
+            with self.subTest(tag):
+                self.build(tag)
+                shutil.copytree(self.root / f"base-image/{system}/{release}/r1", self.root / f"base-image/{system}/{release}/r2")
+                sources = self.root / SOURCES[system]
+                text = sources.read_text()
+                sources.write_text(text + text[text.index("["):].replace('-r1"]', '-r2"]'))
+                self.commit()
+                files, problems = self.files()
+                newer, older = section(files["index.html"], tag[:-1] + "2"), section(files["index.html"], tag)
+                self.assertEqual((problems, "utm://" in newer, DOWNLOADS in newer, "No verified download" in newer, "Not tested yet" in newer, "utm://" in older), ([], False, False, True, True, True))
+                offers = {o["id"]: o["download"] for o in page_data(files[f"{RECIPE2}/index.html"])["bases"]}
+                self.assertEqual((offers[tag[:-1] + "2"], offers[tag]["url"]), (None, archive(tag)))
+                self.unbuild()
+                self.git("reset", "-q", "--hard", "HEAD~1")
+
+    def test_a_macos_base_is_never_looked_up_and_never_offered(self):
+        asked = []
+        files, problems = self.repo.site(lambda tag: asked.append(tag))
+        self.assertEqual((asked, problems), ([BASE, DEB], []))
+        self.build(BASE)
+        self.build(DEB)
+        files, problems = self.files()
+        macos = section(files["index.html"], MAC)
+        self.assertEqual((problems, files["index.html"].count("utm://downloadVM")), ([], 2))
+        for absent in ("utm://", DOWNLOADS, ".ipsw", "updates.cdn-apple.com", "Open in UTM", "utm-cli/tree", "b13499"):
+            self.assertNotIn(absent, macos)
+        for text in ("macOS 27 ARM64 r1", "27.3, build <code>26C62</code>", "4a7db30fe135832b8955753c21722894324640f6cf772a5cb7522cda31d9cb87", "docs/build-macos.md",
+                     c.sha256(self.root / BUILD_TOML), "llama.cpp b13526-r1", "mlx-lm 0.32.2-r1", "sha256:4e5908c1dcbea76e7465485be630e2799a56dab5015f1fbed447546a7f7c40d5", "mlx-lm==0.32.2",
+                     "capability shim by default", "without the capability shim by default", "JupyterLab 4.7.0", "--automate-consent", "--no-screen-sharing", "There is no download of this VM"):
+            self.assertIn(text, macos)
+        self.assertNotIn("b13526", section(files["index.html"], BASE) + section(files["index.html"], DEB))
+        for path in (LLAMA, LLAMA2, MLX, MLX2):
+            self.assertEqual(([(o["id"], o["download"], o["local_only"]) for o in page_data(files[f"{path}/index.html"])["bases"]], "utm://" in files[f"{path}/index.html"]), ([(MAC, None, True)], False))
 
     def test_published_release(self):
         asset = {"name": "a.zip", "browser_download_url": "https://example.com/a.zip", "size": 3, "digest": "sha256:" + "a" * 64}
@@ -220,27 +424,24 @@ class Page(Copy):
         self.assertEqual([c.published(BASE, lambda address: answers[key]) for key in (None, "draft")], [None, None])
         self.assertEqual(c.published(BASE, lambda address: answers["public"]),
                          {"a.zip": {"url": "https://example.com/a.zip", "size": 3, "sha256": "a" * 64}, "old": {"url": "https://example.com/a.zip", "size": 3, "sha256": ""}})
+        # An asset whose digest the host does not report cannot equal the manifest's: no download.
+        assets = self.build()
+        reported = {p.name: {"url": archive(BASE), "size": 7, "sha256": "", "path": p} for p in assets.iterdir()}
+        self.assertIn("archive SHA-256", self.repo.release(self.base(BASE), reported)[1])
+
+    def test_a_release_prepared_from_local_files_must_match(self):
+        command = [sys.executable, str(self.root / "catalog/catalog.py"), "site", str(self.tmp / "site"), "--assets"]
+        good = subprocess.run([*command, str(self.build(DEB))], capture_output=True, text=True)
+        self.assertEqual((good.returncode, "index.html with 1 download" in good.stdout), (0, True), good.stderr)
+        self.unbuild()
+        stale = subprocess.run([*command, str(self.build(DEB, sha256="0" * 64))], capture_output=True, text=True)
+        self.assertEqual((stale.returncode, "archive SHA-256" in stale.stderr), (1, True), stale.stderr)
+        self.assertNotIn("utm://", (self.tmp / "site/index.html").read_text())
 
 
 class MacOS(Copy):
     def start(self, recipe, **values):
         return c.start_command(self.root / recipe, **values)
-
-    def test_missing_conflicting_or_mismatched_source_pins(self):
-        sources = self.root / MAC_SOURCES
-        text = sources.read_text()
-        for broken, message in ((text.replace('build = "26C62"\n', ""), "expected exactly"), (text.replace('sha256 = "4', 'sha256 = "z'), "64 hex"),
-                                (text.replace('build = "26C62"', 'build = "26C91"'), "not Apple's restore image of macOS 27.3 (26C91)"),
-                                (text.replace('version = "27.3"', 'version = "26.3"'), "not a macOS 27 version"),
-                                (text.replace("updates.cdn-apple.com", "example.com"), "not Apple's restore image"),
-                                (text.replace('builder_commit = "52786ea0', 'builder_commit = "main'), "full commit"),
-                                (text.replace("romancone/utm-cli", "example/utm-cli"), "the builder must be"),
-                                (text + 'build = "26C63"\n', "base-image/macos/sources"), (text + text[text.index("[27-"):], "base-image/macos/sources"),
-                                (text + 'notes = "x"\n', "expected exactly"), ("", "no pin"), (text.replace("[27-arm64-r1]", "[27-arm64-r2]"), "no pin for 27-arm64-r1")):
-            sources.write_text(broken)
-            self.fails(message, self.repo.check)
-        sources.write_text(text + text[text.index("[27-"):].replace("-r1]", "-r2]"))
-        self.fails("no recipe folder for macos-27-arm64-r2", self.repo.check)
 
     def test_build_toml_holds_the_builder_pins_and_nothing_else(self):
         build = self.root / BUILD_TOML
@@ -249,7 +450,9 @@ class MacOS(Copy):
                                 (text + '[builder]\ncommit = "x"\n', "expected exactly"), (text.replace('"mise/bin/mise"', '"/mise/bin/mise"'), "relative path"),
                                 (text.replace('"mise/bin/mise"', '"../mise"'), "relative path"), (text.replace('version = "0.14.0"', 'version = "0.14.1"'), "version 0.14.1"),
                                 (text.replace('sha256 = "9f', 'sha256 = "9g'), "64 hex"), (text.replace('commit = "043f13c29d', 'commit = "main'), "full commit"),
-                                (text + text, BUILD_TOML)):
+                                (text.replace('jupyterlab = "4.7.0"\n', ""), "[workspace] with jupyterlab and python"), (text.replace('python = "3.12.16"', 'python = "3"'), "exact versions"),
+                                (text.replace('jupyterlab = "4.7.0"', 'jupyterlab = "latest"'), "exact versions"), (text + 'token = "x"\n', "expected exactly"),
+                                (text[:text.index("[workspace]")], "expected exactly"), (text + text, BUILD_TOML)):
             build.write_text(broken)
             self.fails(message, self.repo.check)
 
@@ -275,7 +478,6 @@ class MacOS(Copy):
         self.git("checkout", "-q", "--", LLAMA)
         self.fails("points to .env.example, which is missing", self.repo.check)
         self.edit(f"{MLX}/mise.toml", "; see .env.example", "")
-        self.untested("mlx-lm/0.32.2-r1")
         self.assertEqual([a["files"] for a in self.repo.check()[1] if a["path"] == MLX], [["mise.toml"]])
 
     def test_llama_model_path_context_size_and_backend(self):
@@ -302,53 +504,6 @@ class MacOS(Copy):
             status, said, command = self.start(MLX, **values)
             self.assertEqual((status != 0, command), (True, None))
             self.assertIn(message, " ".join(said))
-
-    def test_frozen_revisions_against_the_target_branch(self):
-        self.git("branch", "target")
-        self.repo.check("target")
-        for change, message in ((lambda: self.edit(f"{LLAMA}/.env.example", "CONTEXT_SIZE=4096", "CONTEXT_SIZE=8192"), f"{LLAMA}: this revision exists in target and was changed"),
-                                (lambda: self.edit(BUILD_TOML, "# The Metal", "# the Metal"), "base-image/macos/27/r1: this revision exists in target and was changed"),
-                                (lambda: self.edit(CLOUD_INIT, "package_upgrade: false", "package_upgrade: true"), "base-image/ubuntu/26.04/r1: this revision exists in target and was changed"),
-                                (lambda: (self.root / MLX / ".hidden").write_text("x"), f"{MLX}: this revision exists in target and was changed"),
-                                (lambda: shutil.rmtree(self.root / MLX), f"{MLX}: this revision exists in target and was removed or renamed"),
-                                (lambda: (self.root / MLX).rename(self.root / "apps/macos/mlx-lm/0.32.2-r9"), f"{MLX}: this revision exists in target and was removed or renamed"),
-                                (lambda: self.edit(MAC_SOURCES, 'sha256 = "4', 'sha256 = "5'), "the pin macos-27-arm64-r1 exists in target and was changed"),
-                                (lambda: self.edit("base-image/ubuntu/sources", "sha256:7", "sha256:8"), "the pin 26.04-arm64-r1 exists in target and was changed")):
-            change()
-            self.commit()
-            self.fails(message, self.repo.frozen, "target")
-            self.git("reset", "-q", "--hard", "target")
-        self.edit(f"{LLAMA}/.env.example", "CONTEXT_SIZE=4096", "CONTEXT_SIZE=8192")
-        self.fails("commit the changes", self.repo.check, "target")
-        self.fails("no such commit", self.repo.check, "absent")
-
-    def test_a_new_revision_and_an_application_update_leave_the_rest_as_it_was(self):
-        self.git("branch", "target")
-        bases = self.repo.bases()
-        shutil.copytree(self.root / LLAMA, self.root / "apps/macos/llama.cpp/b13526-r3")
-        self.edit("apps/macos/llama.cpp/b13526-r3/.env.example", "CONTEXT_SIZE=4096", "CONTEXT_SIZE=8192")
-        shutil.copytree(self.root / "base-image/macos/27/r1", self.root / "base-image/macos/27/r2")
-        sources = self.root / MAC_SOURCES
-        sources.write_text(sources.read_text() + sources.read_text()[sources.read_text().index("[27-"):].replace("-r1]", "-r2]"))
-        self.commit()
-        new_bases, apps, _ = self.repo.check("target")
-        self.assertEqual(([b["id"] for b in new_bases], [b for b in new_bases if b["id"] != "macos-27-arm64-r2"]), ([BASE, "macos-27-arm64-r2", MAC], bases))
-        self.assertEqual([a["path"] for a in apps if a["name"] == "llama.cpp" and a["os"] == "macos"], ["apps/macos/llama.cpp/b13526-r3", LLAMA2, LLAMA])
-
-    def test_page_offers_no_macos_download(self):
-        page, problems = self.site(self.build())
-        ubuntu, macos = page.split(f'<h2 id="{MAC}">')
-        ubuntu = ubuntu[ubuntu.index(f'<h2 id="{BASE}">'):]                                            # after the list of applications
-        self.assertEqual((problems, "utm://" in ubuntu, f'href="{ZIP}"' in ubuntu), ([], True, True))
-        for absent in ("utm://", "releases/download", ".ipsw", "updates.cdn-apple.com", "Open in UTM"):
-            self.assertNotIn(absent, macos)
-        for text in ("macOS 27 ARM64 r1", "build <code>26C62</code>", "4a7db30fe135832b8955753c21722894324640f6cf772a5cb7522cda31d9cb87", "docs/build-macos.md",
-                     "utm-cli/tree/52786ea08f57c7ccd033ceca11d1064a44101781", c.sha256(self.root / BUILD_TOML), f"git -C utm-recipes checkout --detach {self.git('rev-parse', 'HEAD')}</code>",
-                     "llama.cpp b13526-r1", "mlx-lm 0.32.2-r1", "sha256:4e5908c1dcbea76e7465485be630e2799a56dab5015f1fbed447546a7f7c40d5", "mlx-lm==0.32.2",
-                     "capability shim by default", "without the capability shim by default"):
-            self.assertIn(text, macos)
-        self.assertNotIn("b13526", ubuntu)
-        self.assertNotIn("b13499", macos)
 
 
 class ReadyToUse(Copy):
@@ -441,12 +596,213 @@ class ReadyToUse(Copy):
         self.assertEqual(c.interfaces(c.env_example(text.replace("UTM_VAR_", "# UTM_VAR_"), "x"), "x"), [])
 
 
+class Integrity(Copy):
+    """Revision integrity against the branch a change is going into, in its two phases."""
+
+    def freeze(self, on=True):
+        self.edit(c.FREEZE, f"frozen = {str(not on).lower()}", f"frozen = {str(on).lower()}")
+
+    def source(self, system, old, new):
+        """Changes one value of a source record, keeping it well formed."""
+        path = self.root / SOURCES[system]
+        text = path.read_text()
+        self.assertIn(old, text)
+        path.write_text(text.replace(old, new))
+
+    def changes(self):
+        """Changes to what the target branch holds, each valid on its own, with what the freeze says about it."""
+        changed = "this revision exists in target and was changed"
+        gone = "this revision exists in target and was removed or renamed"
+
+        def rename(path, new, name):
+            (self.root / path).rename(self.root / new)
+            self.unrecorded(name)
+
+        def remove(path, name):
+            shutil.rmtree(self.root / path)
+            self.unrecorded(name)
+
+        def base_revision(system, release):
+            (self.root / f"base-image/{system}/{release}/r1").rename(self.root / f"base-image/{system}/{release}/r7")
+            self.source(system, '-arm64-r1"]', '-arm64-r7"]')
+            self.unrecorded(f"{system}-{release}-arm64-r1")
+        return {
+            "an example value edited": (lambda: self.edit(f"{LLAMA}/.env.example", "CONTEXT_SIZE=4096", "CONTEXT_SIZE=8192"), f"{LLAMA}: {changed}"),
+            "a Linux recipe edited": (lambda: self.edit(f"{RECIPE2}/compose.yaml", "restart: unless-stopped", "restart: always"), f"{RECIPE2}: {changed}"),
+            "the macOS build input edited": (lambda: self.edit(BUILD_TOML, "# The Metal", "# the Metal"), f"base-image/macos/27/r1: {changed}"),
+            "the Ubuntu build input edited": (lambda: self.edit(CLOUD_INIT, "package_upgrade: false", "package_upgrade: true"), f"base-image/ubuntu/26.04/r1: {changed}"),
+            "the Debian build input edited": (lambda: self.edit(DEB_CLOUD_INIT, "package_upgrade: false", "package_upgrade: true"), f"base-image/debian/13/r1: {changed}"),
+            "a file replaced by another": (lambda: ((self.root / MLX / ".env.example").unlink(), self.edit(f"{MLX}/mise.toml", "; see .env.example", "")), f"{MLX}: {changed}"),
+            "an application revision removed": (lambda: remove(MLX, "mlx-lm/0.32.2-r1"), f"{MLX}: {gone}"),
+            "an application revision renamed": (lambda: rename(MLX, "apps/macos/mlx-lm/0.32.2-r9", "mlx-lm/0.32.2-r1"), f"{MLX}: {gone}"),
+            "a Linux application revision renamed": (lambda: rename(RECIPE, "apps/linux/llama.cpp/b13499-r9", "llama.cpp/b13499-r1"), f"{RECIPE}: {gone}"),
+            "a base revision renamed with its record": (lambda: base_revision("debian", "13"), f"base-image/debian/13/r1: {gone}"),
+            "an Ubuntu source digest changed": (lambda: self.source("ubuntu", 'sha256 = "7', 'sha256 = "8'), "the pin ubuntu-26.04-arm64-r1 exists in target and was changed"),
+            "a Debian source digest changed": (lambda: self.source("debian", 'sha512 = "6', 'sha512 = "7'), "the pin debian-13-arm64-r1 exists in target and was changed"),
+            "a Debian source build and address changed": (lambda: self.source("debian", "20261217-2695", "20261218-2700"), "the pin debian-13-arm64-r1 exists in target and was changed"),
+            "a macOS source digest changed": (lambda: self.source("macos", 'sha256 = "4', 'sha256 = "5'), "the pin macos-27-arm64-r1 exists in target and was changed"),
+            "an Ubuntu source address changed": (lambda: self.source("ubuntu", "/resolute/", "/resolute-updates/"), "the pin ubuntu-26.04-arm64-r1 exists in target and was changed"),
+        }
+
+    def test_before_the_first_official_release_nothing_is_frozen(self):
+        self.git("branch", "target")
+        self.git("tag", BASE)                                                                         # a development release freezes nothing
+        self.assertEqual((self.repo.freeze(), self.repo.freeze("target"), self.repo.check("target")[2]), (False, False, False))
+        for what, (change, _) in self.changes().items():
+            with self.subTest(what):
+                change()
+                self.commit()
+                self.assertEqual(self.repo.check("target")[2], False)
+                self.git("reset", "-q", "--hard", "target")
+        # Not committed yet is fine too: nothing is compared. The other checks are all there.
+        self.edit(f"{LLAMA}/.env.example", "CONTEXT_SIZE=4096", "CONTEXT_SIZE=8192")
+        self.assertEqual(self.repo.check("target")[2], False)
+        self.fails("no such commit", self.repo.check, "absent")
+        self.source("debian", 'sha512 = "6', 'sha512 = "z')
+        self.fails("lowercase hex digits", self.repo.check, "target")
+        self.git("checkout", "-q", "--", ".")
+        (self.root / DEB_CLOUD_INIT).unlink()
+        self.fails("cloud-init.yaml is missing", self.repo.check, "target")
+        self.git("checkout", "-q", "--", ".")
+        self.edit(f"{RECIPE2}/compose.yaml", "    profiles: [file]\n", "    profiles: [file]\n    privileged: true\n")
+        self.fails("must not be privileged", self.repo.check, "target")
+
+    def test_once_frozen_what_the_target_branch_holds_does_not_change(self):
+        self.freeze()
+        self.commit()
+        self.git("branch", "target")
+        self.assertEqual((self.repo.freeze(), self.repo.freeze("target"), self.repo.check("target")[2]), (True, True, True))
+        for what, (change, message) in self.changes().items():
+            with self.subTest(what):
+                change()
+                self.commit()
+                self.fails(message, self.repo.check, "target")
+                self.git("reset", "-q", "--hard", "target")
+        # Additions inside a frozen folder, hidden and nested ones included. The folder rules refuse them as well,
+        # so the comparison is asked on its own.
+        for path in (f"{MLX}/.hidden", f"{RECIPE}/.env", f"{RECIPE2}/nested/file", "base-image/debian/13/r1/.keep", "base-image/ubuntu/26.04/r1/user-data", "base-image/macos/27/r1/notes"):
+            with self.subTest(added=path):
+                (self.root / path).parent.mkdir(exist_ok=True)
+                (self.root / path).write_text("x")
+                self.commit()
+                self.fails(f"{'/'.join(path.split('/')[:4])}: this revision exists in target and was changed", self.repo.integrity, "target")
+                self.fails("extra file", self.repo.check, "target")
+                self.git("reset", "-q", "--hard", "target")
+        # A source record removed, and the whole file removed.
+        for system, tag in (("ubuntu", BASE), ("debian", DEB), ("macos", MAC)):
+            text = (self.root / SOURCES[system]).read_text()
+            (self.root / SOURCES[system]).write_text(text.replace("-arm64-r1", "-arm64-r2"))
+            self.commit()
+            self.fails(f"the pin {tag} exists in target and was changed or removed", self.repo.integrity, "target")
+            self.git("rm", "-q", SOURCES[system])
+            self.commit()
+            self.fails(f"{SOURCES[system]}: exists in target and was removed", self.repo.integrity, "target")
+            self.git("reset", "-q", "--hard", "target")
+        self.edit(f"{LLAMA}/.env.example", "CONTEXT_SIZE=4096", "CONTEXT_SIZE=8192")
+        self.fails("commit the changes", self.repo.check, "target")
+        self.fails("no such commit", self.repo.check, "absent")
+
+    def test_once_frozen_new_revisions_new_source_records_and_guides_stay_free(self):
+        self.freeze()
+        self.commit()
+        self.git("branch", "target")
+        bases = self.repo.bases()
+        shutil.copytree(self.root / LLAMA, self.root / "apps/macos/llama.cpp/b13526-r3")
+        self.edit("apps/macos/llama.cpp/b13526-r3/.env.example", "CONTEXT_SIZE=4096", "CONTEXT_SIZE=8192")
+        shutil.copytree(self.root / RECIPE2, self.root / "apps/linux/llama.cpp/b13499-r3")
+        self.edit("apps/linux/llama.cpp/b13499-r3/.env.example", "CONTEXT_SIZE=4096", "CONTEXT_SIZE=8192")
+        for system, release in (("ubuntu", "26.04"), ("debian", "13"), ("macos", "27")):
+            shutil.copytree(self.root / f"base-image/{system}/{release}/r1", self.root / f"base-image/{system}/{release}/r2")
+            sources = self.root / SOURCES[system]
+            text = sources.read_text()
+            sources.write_text(text + text[text.index("["):].replace('-r1"]', '-r2"]'))
+        self.edit("base-image/debian/13/r2/cloud-init.yaml", "package_upgrade: false", "package_upgrade: true")
+        self.edit(GUIDE, "# llama.cpp", "# About llama.cpp")
+        self.edit("apps/macos/mlx-lm/README.md", "# MLX LM", "# About MLX LM")
+        self.edit("README.md", "# utm-recipes", "# utm-recipes, reworded")
+        self.commit()
+        new_bases, apps, frozen = self.repo.check("target")
+        self.assertEqual(([b["id"] for b in new_bases], [b for b in new_bases if not b["id"].endswith("r2")], frozen), ([BASE[:-1] + "2", BASE, DEB[:-1] + "2", DEB, MAC[:-1] + "2", MAC], bases, True))
+        self.assertEqual([a["path"] for a in apps if a["name"] == "llama.cpp"],
+                         ["apps/linux/llama.cpp/b13499-r3", RECIPE2, RECIPE, "apps/macos/llama.cpp/b13526-r3", LLAMA2, LLAMA])
+        # A new revision may still change during review, until it is on the target branch. Then it is frozen too.
+        self.edit("apps/linux/llama.cpp/b13499-r3/.env.example", "CONTEXT_SIZE=8192", "CONTEXT_SIZE=16384")
+        self.commit()
+        self.assertEqual(self.repo.check("target")[2], True)
+        self.git("branch", "-f", "target")
+        self.edit("apps/linux/llama.cpp/b13499-r3/.env.example", "CONTEXT_SIZE=16384", "CONTEXT_SIZE=4096")
+        self.commit()
+        self.fails("apps/linux/llama.cpp/b13499-r3: this revision exists in target and was changed", self.repo.check, "target")
+        # A new record must be as valid as any other, and its key new.
+        self.git("reset", "-q", "--hard", "target")
+        self.source("debian", '["13-arm64-r2"]\n', '["13-arm64-r2"]\nbuilder_commit = "' + "5" * 40 + '"\n')
+        self.fails("unknown key builder_commit", self.repo.check, "target")
+
+    def test_a_change_cannot_lift_the_freeze_or_escape_it(self):
+        self.freeze()
+        self.commit()
+        self.git("branch", "target")
+        self.freeze(False)                                                                            # lifted by the change itself
+        self.edit(f"{RECIPE}/.env.example", "CONTEXT_SIZE=4096", "CONTEXT_SIZE=8192")
+        self.commit()
+        self.assertEqual((self.repo.freeze(), self.repo.freeze("target")), (False, True))
+        self.fails(f"{RECIPE}: this revision exists in target and was changed", self.repo.check, "target")
+        # The change that switches the freeze on is held to it at once.
+        self.git("reset", "-q", "--hard", "target")
+        self.freeze(False)
+        self.commit()
+        self.git("branch", "-f", "target")
+        self.freeze()
+        self.edit(CLOUD_INIT, "package_upgrade: false", "package_upgrade: true")
+        self.commit()
+        self.assertEqual((self.repo.freeze(), self.repo.freeze("target")), (True, False))
+        self.fails("base-image/ubuntu/26.04/r1: this revision exists in target and was changed", self.repo.check, "target")
+        # A target from before the switch existed is not frozen, and a switch that says anything else is refused.
+        self.git("reset", "-q", "--hard", "target")
+        self.git("rm", "-q", c.FREEZE)
+        self.commit()
+        self.git("branch", "-f", "target")
+        self.fails("catalog/freeze.toml is missing", self.repo.check)
+        for text, message in (("frozen = false\n", None), ('frozen = "no"\n', "expected exactly"), ("frozen = true\nsince = 1\n", "expected exactly"), ("", "expected exactly"), ("frozen", "catalog/freeze.toml")):
+            (self.root / c.FREEZE).write_text(text)
+            if message:
+                self.fails(message, self.repo.check, "target")
+            else:
+                self.assertEqual((self.repo.freeze("target"), self.repo.check("target")[2]), (False, False))
+
+    def test_the_other_checks_are_the_same_in_both_phases(self):
+        for frozen in (False, True):
+            with self.subTest(frozen=frozen):
+                if frozen:
+                    self.freeze()
+                self.commit()
+                self.git("branch", "-f", "target")
+                # A stale release is not offered, whatever the phase.
+                self.build(DEB, recipe={"commit": self.git("rev-parse", "HEAD"), "source_sha512": self.base(DEB)["source"]["sha512"], "cloud_init_sha256": "0" * 64})
+                files, problems = self.files()
+                self.assertEqual((len(problems), self.offered(files)), (1, []))
+                self.unbuild()
+                # A record of other inputs is no evidence, and a broken one is refused.
+                self.record(BASE, RECIPE2)
+                self.assertEqual(len(self.repo.tested(self.repo.bases(), self.repo.apps())[0]), 1)
+                self.edit(c.TESTED, 'backend = "vulkan-venus"\nevidence = "docs/results/ubuntu-26.04-arm64-r1.md"\n\n[tested.base_inputs]\nsource_sha256', 'backend = "metal-shim"\nevidence = "docs/results/ubuntu-26.04-arm64-r1.md"\n\n[tested.base_inputs]\nsource_sha256')
+                self.fails("backend vulkan-venus", self.repo.check, "target")
+                self.git("checkout", "-q", "--", ".")
+                # Source pins, base folders and recipes.
+                for path, old, new, message in ((SOURCES["ubuntu"], 'sha256 = "', 'sha512 = "', "sha512 is not the digest of this guest"),
+                                                (f"{RECIPE}/compose.yaml", "- 127.0.0.1:${LLAMA_PORT:-8080}:8080", "- ${LLAMA_PORT:-8080}:8080", "outside loopback"),
+                                                (BUILD_TOML, 'sha256 = "9f', 'sha256 = "9g', "64 hex")):
+                    self.edit(path, old, new)
+                    self.fails(message, self.repo.check, "target")
+                    self.git("checkout", "-q", "--", ".")
+
+
 class Guides(Copy):
     def test_every_application_needs_a_guide_that_is_not_empty(self):
         guide = self.root / GUIDE
         text = guide.read_text()
         guide.unlink()
-        self.fails("apps/ubuntu/llama.cpp: the application guide README.md is missing", self.repo.check)
+        self.fails("apps/linux/llama.cpp: the application guide README.md is missing", self.repo.check)
         guide.write_text(" \n")
         self.fails("the application guide is empty", self.repo.check)
         guide.write_text(text)
@@ -455,13 +811,12 @@ class Guides(Copy):
         self.fails("extra file; an application is a folder", self.repo.check)
 
     def test_a_guide_changes_freely_and_is_not_one_of_the_three_files(self):
-        self.git("branch", "target")
-        self.edit(GUIDE, "# llama.cpp on Ubuntu", "# llama.cpp on Ubuntu, reworded")
+        self.edit(c.FREEZE, "frozen = false", "frozen = true")
         self.commit()
-        self.repo.check("target")                                                                     # a guide-only edit freezes nothing
-        self.git("tag", BASE, "target")                                                               # nor does a release tag that holds the guide
-        self.assertEqual(self.repo.check()[2], [BASE])
-        self.git("tag", "-d", BASE)
+        self.git("branch", "target")
+        self.edit(GUIDE, "# llama.cpp", "# About llama.cpp")
+        self.commit()
+        self.assertEqual(self.repo.check("target")[2], True)                                          # a guide-only edit touches nothing frozen
         apps = {a["path"]: a["files"] for a in self.repo.check()[1]}
         self.assertEqual((apps[RECIPE2], apps[MLX2]), ([".env.example", "compose.yaml"], [".env.example", "mise.toml"]))
         # The limit counts hidden and nested files of a revision, and nothing next to it.
@@ -473,11 +828,22 @@ class Guides(Copy):
             target.unlink()
         (self.root / MLX2 / "uv.lock").write_text("x")
         self.assertEqual(len(self.repo.files(self.root / MLX2, c.MACOS_APP_FILES, ("mise.toml",))), c.MAX_FILES)
-        # A frozen revision stays frozen, the new ones included once they are in the target.
+        # A guide inside a revision folder is a file of that revision, not a guide.
         self.git("checkout", "-q", "--", "."); self.git("clean", "-qfd")
-        self.edit(f"{RECIPE2}/.env.example", "CONTEXT_SIZE=4096", "CONTEXT_SIZE=8192")
+        (self.root / RECIPE2 / "README.md").write_text("x")
         self.commit()
-        self.fails(f"{RECIPE2}: this revision exists in target and was changed", self.repo.frozen, "target")
+        self.fails(f"{RECIPE2}: this revision exists in target and was changed", self.repo.integrity, "target")
+
+    def test_the_guides_and_shared_documents_name_only_commands_that_exist(self):
+        documents = [GUIDE, "README.md", "CONTRIBUTING.md", *(p.relative_to(self.root).as_posix() for p in sorted((self.root / "docs").glob("*.md")))]
+        self.assertIn("docs/workspace.md", documents)
+        for path in documents:
+            text = (self.root / path).read_text()
+            for gone in ("apps/ubuntu", "--set ", "builder/ubuntu", "builder/shared", "--restore-url", "--source-commit", "--config utm-recipes", "--serial ", "--cloud-init ",
+                         "ubuntu@127.0.0.1", "chown ubuntu", "git -C utm-cli", "git clone", "public-manifest", "swift build -c release\n"):
+                self.assertFalse(gone in text, f"{path} still names {gone}")
+            for link in re.findall(r"\]\((?!https?://|#|mailto:)([^)#\s]+)", text):                       # every relative link leads to a file of this repository
+                self.assertTrue((self.root / path).parent.joinpath(link).exists(), f"{path}: {link}")
 
 
 class ApplicationPages(Copy):
@@ -489,15 +855,19 @@ class ApplicationPages(Copy):
         index = files["index.html"]
         for path in paths:
             self.assertIn(f'<a href="{path}/">Recipe and command</a></td><td><a href="{path}/parameters.json">parameters.json</a>', index)
-        self.assertIn("<td>llama.cpp</td><td>Ubuntu</td><td>b13499-r2</td><td>The llama.cpp server in an Ubuntu VM", index)
+        self.assertIn("<td>llama.cpp</td><td>Ubuntu, Debian</td><td>b13499-r2</td><td>The llama.cpp server in an Ubuntu or a Debian VM", index)
+        self.assertIn("<td>mlx-lm</td><td>macOS</td><td>0.32.2-r2</td>", index)
         self.assertNotIn("LLAMA_PORT", index)                                                         # settings are on the detail page only
+        self.assertNotIn("apps/ubuntu", "".join(files.values()))
         page = files[f"{RECIPE2}/index.html"]
         for text in (f'href="{c.REPOSITORY}/blob/{commit}/{GUIDE}">Application guide</a>', f'href="{c.REPOSITORY}/tree/{commit}/{RECIPE2}">Recipe</a>', 'href="parameters.json"',
                      f"utm-cli {c.CLI_VERSION} or later", f'href="{c.CLI_INSTALL}"', 'id="copy"', "restart: unless-stopped", "COMPOSE_PROFILES=download", "@sha256:6a949aba",
                      'data-key="LLAMA_PORT" value="8080"', '<option value="../b13499-r1/">b13499-r1</option>', '<option value="../b13499-r2/" selected>', f'"commit": "{commit}"',
-                     "## Requirements", f'<option value="{BASE}" selected>'):
+                     "## Requirements", "<h1>llama.cpp for Linux</h1>", f'<option value="{BASE}" selected>Ubuntu 26.04 ARM64 r1</option><option value="{DEB}">Debian 13 ARM64 r1</option>',
+                     "The same recipe serves Ubuntu and Debian"):
             self.assertIn(text, page)
-        for absent in ('data-key="UTM_VAR', "fetch(", "XMLHttpRequest", "location.search", "localStorage", "<form"):
+        self.assertIn(f'<select id="base"><option value="{MAC}" selected>macOS 27 ARM64 r1</option></select>', files[f"{MLX2}/index.html"])
+        for absent in ('data-key="UTM_VAR', "fetch(", "XMLHttpRequest", "location.search", "localStorage", "sessionStorage", "document.cookie", "<form"):
             self.assertNotIn(absent, page)
         # Every relative link of the generated site leads to a generated file or a place in one.
         for name, text in files.items():
@@ -514,28 +884,38 @@ class ApplicationPages(Copy):
     def test_parameters_are_what_the_pinned_files_say_and_nothing_else(self):
         files, _ = self.files()
         commit = self.git("rev-parse", "HEAD")
-        for path, base in ((RECIPE2, BASE), (LLAMA2, MAC), (MLX2, MAC), (RECIPE, BASE)):
+        for path, base, platform in ((RECIPE2, BASE, "linux"), (LLAMA2, MAC, "macos"), (MLX2, MAC, "macos"), (RECIPE, BASE, "linux")):
             p = json.loads(files[f"{path}/parameters.json"])
             app, folder = p["application"], self.root / path
-            self.assertEqual((p["schema"], p["catalog"], app["path"], app["source"]), (1, {"repository": c.REPOSITORY, "commit": commit}, path, f"{c.REPOSITORY}/tree/{commit}/{path}"))
+            self.assertEqual((p["schema"], p["catalog"], app["path"], app["source"], app["os"]), (2, {"repository": c.REPOSITORY, "commit": commit}, path, f"{c.REPOSITORY}/tree/{commit}/{path}", platform))
             self.assertEqual([(f["name"], f["sha256"], f["url"]) for f in app["files"]],
                              [(f.name, c.sha256(f), f"{c.RAW}/{commit}/{path}/{f.name}") for f in sorted(folder.iterdir())])
             example = c.env_example((folder / ".env.example").read_text(), path)
             self.assertEqual([(s["name"], s["default"]) for s in app["settings"]], [(k, v) for k, v in example.items() if not k.startswith("UTM_VAR_")])
             self.assertEqual(app["interfaces"], c.interfaces(example, path))
-            self.assertEqual((p["reference_base"]["id"], p["cli"]), (base, {"minimum_version": c.CLI_VERSION, "install": c.CLI_INSTALL}))
+            self.assertEqual((p["reference_base"]["id"], p["reference_base"]["os"], p["cli"]), (base, base.split("-")[0], {"minimum_version": c.CLI_VERSION, "install": c.CLI_INSTALL}))
             self.assertEqual(p["launch"]["create"], ["utm-cli", "create", "<name>", "--catalog-commit", commit, "--base", base, "--app", app["id"]])
+            self.assertEqual(p["launch"]["build"], ["utm-cli", "build", "--base", base, "--catalog-commit", commit, "--output", "<folder>"])
             self.assertNotIn("UTM_VAR", json.dumps(app["settings"]))
             self.assertTrue(app["components"])
+            # One reference base and no table of combinations: no other base is named anywhere in the export.
+            self.assertEqual(sorted(p), ["application", "catalog", "cli", "launch", "reference_base", "schema"])
+            self.assertEqual(sorted(p["reference_base"]), ["arch", "build_inputs", "id", "os", "release", "revision", "tested_with_this_application"])
+            for other in {BASE, DEB, MAC} - {base}:
+                self.assertNotIn(other, files[f"{path}/parameters.json"])
+            for absent in ("builder", "utm://", DOWNLOADS):
+                self.assertNotIn(absent, files[f"{path}/parameters.json"])
         ubuntu = json.loads(files[f"{RECIPE2}/parameters.json"])
-        self.assertEqual((ubuntu["application"]["components"], ubuntu["reference_base"]["build_inputs"]["source_image"]["sha256"], ubuntu["reference_base"]["build_inputs"]["cloud_init"]["sha256"]),
-                         ([self.repo.compose(self.root / RECIPE2)["services"]["llama"]["image"]], self.repo.sources()[BASE]["sha256"], c.sha256(self.root / CLOUD_INIT)))
-        self.assertEqual(json.loads(files[f"{RECIPE}/parameters.json"])["reference_base"]["tested_with_this_application"], True)
+        source = self.repo.sources("ubuntu")[BASE]
+        self.assertEqual((ubuntu["application"]["components"], ubuntu["reference_base"]["build_inputs"]),
+                         ([self.repo.compose(self.root / RECIPE2)["services"]["llama"]["image"]],
+                          {"source_image": {"build": "20261212", "url": source["url"], "sha256": source["sha256"]},
+                           "cloud_init": {"path": CLOUD_INIT, "sha256": c.sha256(self.root / CLOUD_INIT), "url": f"{c.RAW}/{commit}/{CLOUD_INIT}"}}))
         mac = json.loads(files[f"{LLAMA2}/parameters.json"])["reference_base"]["build_inputs"]
-        self.assertEqual((mac["restore_image"]["build"], mac["builder"]["commit"], mac["build_toml"]["sha256"]), ("26C62", "52786ea08f57c7ccd033ceca11d1064a44101781", c.sha256(self.root / BUILD_TOML)))
+        self.assertEqual((mac["restore_image"], mac["build_toml"]["sha256"], mac["build_toml"]["pins"]["workspace"]),
+                         ({k: self.repo.sources("macos")[MAC][k] for k in ("build", "url", "sha256")}, c.sha256(self.root / BUILD_TOML), {"jupyterlab": "4.7.0", "python": "3.12.16"}))
         # A changed default shows in the next export; the export is never written into the repository.
         self.edit(f"{RECIPE2}/.env.example", "CONTEXT_SIZE=4096", "CONTEXT_SIZE=8192")
-        self.untested("llama.cpp/b13499-r2")
         self.commit()
         settings = {s["name"]: s["default"] for s in json.loads(self.files()[0][f"{RECIPE2}/parameters.json"])["application"]["settings"]}
         self.assertEqual(settings["CONTEXT_SIZE"], "8192")
@@ -543,23 +923,125 @@ class ApplicationPages(Copy):
         self.assertIn("outside the repository", r.stderr)
         self.assertFalse((self.root / "site").exists())
 
+    def test_the_reference_base_is_a_tested_one_or_else_the_first_eligible_one(self):
+        def reference(path):
+            p = json.loads(self.files()[0][f"{path}/parameters.json"])["reference_base"]
+            return p["id"], p["os"], p["tested_with_this_application"], sorted(p["build_inputs"]["source_image"])
+        (self.root / c.TESTED).write_text("")                                                          # nothing recorded at all
+        (self.root / c.TESTED).unlink()
+        self.commit()
+        ubuntu, debian = (BASE, "ubuntu", False, ["build", "sha256", "url"]), (DEB, "debian", True, ["build", "sha512", "url"])
+        self.assertEqual((reference(RECIPE2), reference(RECIPE)), (ubuntu, ubuntu))                       # untested: the first eligible base, every time
+        (self.root / c.TESTED).write_text("# fixture\n")
+        self.record(DEB, RECIPE2)
+        self.commit()
+        self.assertEqual((reference(RECIPE2), reference(RECIPE)), (debian, ubuntu))                       # a tested base comes first, for that revision only
+        page = self.files()[0][f"{RECIPE2}/index.html"]
+        self.assertIn(f'<option value="{BASE}">Ubuntu 26.04 ARM64 r1</option><option value="{DEB}" selected>', page)
+        self.assertEqual([(o["id"], o["tested"]) for o in page_data(page)["bases"]], [(BASE, False), (DEB, True)])
+        self.record(BASE, RECIPE2)
+        self.commit()
+        self.assertEqual(reference(RECIPE2), (BASE, "ubuntu", True, ["build", "sha256", "url"]))        # both tested: the order of the catalog decides
+        self.assertEqual([self.files()[0][f"{RECIPE2}/parameters.json"] for _ in range(2)][0], self.files()[0][f"{RECIPE2}/parameters.json"])
+
+    def run_page(self, files, path, steps=(), fragment=""):
+        page = self.tmp / "page.html"
+        page.write_text(files[f"{path}/index.html"])
+        r = subprocess.run(["node", str(HERE / "test_generator.mjs"), str(page), fragment, json.dumps(steps)], capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        return json.loads(r.stdout)
+
+    @unittest.skipUnless(shutil.which("node"), "the page's script is run with node")
+    def test_the_selected_base_moves_the_command_the_evidence_and_the_downloads_together(self):
+        (self.root / c.TESTED).write_text("# fixture\n")
+        self.record(BASE, RECIPE2)
+        commit = self.commit()
+        self.build(BASE)
+        files, problems = self.files()
+        parameters = files[f"{RECIPE2}/parameters.json"]
+        self.assertEqual((problems, json.loads(parameters)["reference_base"]["id"]), ([], BASE))
+        local = {tag: f"{c.OUTPUT}/{tag}/{tag}.utm" for tag in (BASE, DEB, MAC)}
+        seen = self.run_page(files, RECIPE2, [["base", DEB], ["set", "CONTEXT_SIZE", "8192"], ["name", "two"], ["own", True], ["output", "~/my bases/"], ["base", BASE], ["own", False],
+                                              ["revision", "../b13499-r1/"]])
+        first, debian, edited, named, own, moved, mine, published, left = seen["states"]
+        # The default: the tested base, taken from its verified release.
+        self.assertEqual((first["base"], first["address"], first["rejected"]), (BASE, None, ""))
+        self.assertIn(f"--base {BASE} \\\n  --app llama.cpp/b13499-r2", first["command"])
+        self.assertTrue(first["evidence"].startswith(f"Tested: exactly these recipe files ran on {BASE}"))
+        self.assertEqual(first["results"], {"href": f"{c.REPOSITORY}/blob/{commit}/{RESULTS[BASE]}", "text": f"Test results for {BASE}"})
+        self.assertEqual((first["downloads"]["open"], first["downloads"]["zip"], first["downloads"]["manifest"]["href"], first["downloads"]["digest"], first["nodownload"]),
+                         ({"href": "utm://downloadVM?url=" + urllib.parse.quote(archive(BASE), safe=""), "text": "Open in UTM"}, {"href": archive(BASE), "text": f"{BASE}-utm.zip"},
+                          archive(BASE).replace("-utm.zip", ".manifest.json"), hashlib.sha256(b"archive").hexdigest(), ""))
+        self.assertEqual(first["build"], f"utm-cli build --base {BASE} \\\n  --catalog-commit {commit} \\\n  --output {c.OUTPUT}/{BASE}")
+        # Debian selected: one change moves all three. Untested is a warning, and there is no download to show.
+        self.assertEqual((debian["base"], debian["address"], debian["downloads"], debian["rejected"]), (DEB, f"#base={DEB}", None, ""))
+        self.assertIn(f"--base {local[DEB]} \\\n  --app llama.cpp/b13499-r2", debian["command"])
+        self.assertTrue(debian["evidence"].startswith(f"Warning: not tested. No published test ran exactly these recipe files on {DEB}"))
+        self.assertEqual((debian["results"], debian["buildguide"]["href"]), (None, f"{c.REPOSITORY}/blob/{commit}/docs/build.md"))
+        self.assertIn(f"No verified download of {DEB} is published", debian["nodownload"])
+        self.assertEqual(debian["build"], f"utm-cli build --base {DEB} \\\n  --catalog-commit {commit} \\\n  --output {c.OUTPUT}/{DEB}")
+        for state in (debian, edited, named, own, moved):
+            self.assertNotIn(BASE, state["command"] + state["build"] + state["evidence"] + json.dumps(state["downloads"]))
+        # The choice stays while everything else on the page changes.
+        self.assertEqual([s["base"] for s in (edited, named, own, moved)], [DEB] * 4)
+        self.assertIn("--env CONTEXT_SIZE=8192", edited["command"])
+        self.assertTrue(named["command"].startswith("utm-cli create two "))
+        self.assertEqual(own["command"], named["command"])                                            # without a download the build is used anyway
+        self.assertIn(f"--base ~/'my bases/{DEB}/{DEB}.utm' ", moved["command"])
+        self.assertTrue(moved["build"].endswith(f"--output ~/'my bases/{DEB}'"))
+        # Back to Ubuntu, with a build of one's own instead of the download, and back to the download.
+        self.assertEqual((mine["base"], mine["address"], mine["downloads"] is not None), (BASE, f"#base={BASE}", True))
+        self.assertIn(f"--base ~/'my bases/{BASE}/{BASE}.utm' ", mine["command"])
+        self.assertIn(f"--base {BASE} ", published["command"])
+        self.assertEqual((mine["evidence"], published["evidence"]), (first["evidence"], first["evidence"]))
+        # Another revision: the chosen base goes along, the page's own default does not.
+        self.assertEqual((left["went"], self.run_page(files, RECIPE2, [["revision", "../b13499-r1/"]])["states"][1]["went"]), (f"../b13499-r1/#base={BASE}", "../b13499-r1/"))
+        self.assertEqual((seen["clipboard"], seen["build"], seen["built"]), (left["command"], left["build"], "Copied."))
+        # Arriving with a choice: it is taken as it is, on a page whose default is another base.
+        arrived = self.run_page(files, RECIPE, fragment=f"#base={DEB}")["states"][0]
+        self.assertEqual((arrived["base"], arrived["downloads"], arrived["rejected"]), (DEB, None, ""))
+        self.assertIn(f"--base {local[DEB]} \\\n  --app llama.cpp/b13499-r1", arrived["command"])
+        # A choice that cannot run the application is refused with the reason. Nothing stands in for it.
+        for fragment, shown in ((f"#base={MAC}", MAC), ("#base=ubuntu-24.04-arm64-r1", "ubuntu-24.04-arm64-r1"), ("#base=%3Cb%3E", "<b>")):
+            refused = self.run_page(files, RECIPE2, [["base", DEB]], fragment)
+            state = refused["states"][0]
+            self.assertTrue(state["rejected"].startswith(f"{shown} is not a base that runs this application: it needs Docker Compose on an ARM64 Linux base."))
+            self.assertIn(f"Choose one of: {BASE}, {DEB}.", state["rejected"])
+            self.assertEqual((state["command"], state["build"], state["evidence"], state["downloads"], state["results"], state["nodownload"]), ("", "", "", None, None, ""))
+            self.assertEqual((refused["states"][1]["rejected"], refused["states"][1]["base"], refused["clipboard"] == refused["states"][1]["command"]), ("", DEB, True))
+        stuck = self.run_page(files, RECIPE2, fragment=f"#base={MAC}")
+        self.assertEqual((stuck["clipboard"], stuck["copied"], stuck["build"], stuck["built"]), (None, "Choose a base first.", None, "Choose a base first."))
+        # Nothing a reader selects reaches the export: it is a file of the site, written once.
+        self.assertEqual((self.files()[0][f"{RECIPE2}/parameters.json"], "parameters.json" in c.GENERATOR), (parameters, False))
+        # A stale release: the same page offers no download for that base and the command uses a build.
+        self.edit(CLOUD_INIT, "package_upgrade: false", "package_upgrade: true")
+        self.commit()
+        files, problems = self.files()
+        stale = self.run_page(files, RECIPE2)["states"][0]
+        self.assertEqual((len(problems), stale["base"], stale["downloads"], self.offered(files)), (1, BASE, None, []))
+        self.assertIn(f"--base {local[BASE]} ", stale["command"])
+        self.assertTrue(stale["evidence"].startswith("Warning: not tested."))                             # the record names the earlier input
+        self.assertIn("earlier build under the same name", stale["evidence"])
+        self.assertEqual(stale["results"]["text"], f"Earlier results for {BASE}")
+        # macOS: local instructions only.
+        mac = self.run_page(files, MLX2, [["set", "PORT", "8081"]])
+        self.assertIn(f"--base {local[MAC]} \\\n  --app mlx-lm/0.32.2-r2 \\\n  --env PORT=8081", mac["clipboard"])
+        self.assertEqual((mac["states"][0]["downloads"], mac["states"][0]["buildguide"]["href"].endswith("docs/build-macos.md")), (None, True))
+        self.assertIn("is built on your own Mac and is not offered as a download", mac["states"][0]["nodownload"])
+        for option in ("--automate-consent", "--no-screen-sharing"):
+            self.assertIn(option, mac["states"][0]["buildnote"])
+        self.assertEqual(mac["build"], f"utm-cli build --base {MAC} \\\n  --catalog-commit {self.git('rev-parse', 'HEAD')} \\\n  --output {c.OUTPUT}/{MAC}")
+
     @unittest.skipUnless(shutil.which("node"), "the page's script is run with node")
     def test_the_command_follows_the_form_and_never_carries_a_secret(self):
         files, _ = self.files()
         commit = self.git("rev-parse", "HEAD")
-        page = self.tmp / "page.html"
-
-        def run(path, base, steps):
-            page.write_text(files[f"{path}/index.html"])
-            r = subprocess.run(["node", str(HERE / "test_generator.mjs"), str(page), base, json.dumps(steps)], capture_output=True, text=True)
-            self.assertEqual(r.returncode, 0, r.stderr)
-            return json.loads(r.stdout)
-
+        run = lambda path, steps: self.run_page(files, path, steps)  # noqa: E731
         quoted = "it's 8k $HOME"
-        seen = run(RECIPE2, BASE, [["set", "LLAMA_PORT", "9090"], ["set", "CONTEXT_SIZE", quoted], ["reset", "CONTEXT_SIZE"], ["set", "LLAMA_PORT", "8080"],
-                                   ["set", "MODEL_URL", "https://example.com/dummy-secret-token.gguf"], ["secret", "MODEL_URL", True], ["name", "my vm"], ["secret", "MODEL_URL", False]])
+        seen = run(RECIPE2, [["set", "LLAMA_PORT", "9090"], ["set", "CONTEXT_SIZE", quoted], ["reset", "CONTEXT_SIZE"], ["set", "LLAMA_PORT", "8080"],
+                             ["set", "MODEL_URL", "https://example.com/dummy-secret-token.gguf"], ["secret", "MODEL_URL", True], ["name", "my vm"], ["secret", "MODEL_URL", False]])
         states = seen["states"]
-        head = f"utm-cli create llama-cpp \\\n  --catalog-commit {commit} \\\n  --base {BASE} \\\n  --app llama.cpp/b13499-r2"
+        head = f"utm-cli create llama-cpp \\\n  --catalog-commit {commit} \\\n  --base {c.OUTPUT}/{BASE}/{BASE}.utm \\\n  --app llama.cpp/b13499-r2"
         start = " && \\\nutm-cli start llama-cpp"
         self.assertEqual(states[0]["command"], head + start)
         self.assertEqual(states[0]["addresses"][0].split(" on this")[0], "API: http://127.0.0.1:8080/v1")
@@ -582,6 +1064,7 @@ class ApplicationPages(Copy):
         for text in (states[6]["command"], seen["clipboard"]):
             self.assertNotIn("--env-file", text)
             self.assertNotIn("secrets.env", text)
+            self.assertNotIn("--set", text)
         self.assertTrue(states[6]["secrets"].startswith("Secret: MODEL_URL. This page takes no value"))
         for phrase in ("utm-cli ssh", "application guide", "owns the Mac", "may keep a credential"):
             self.assertIn(phrase, states[6]["secrets"])
@@ -596,74 +1079,125 @@ class ApplicationPages(Copy):
         # A setting that holds an interface's port has no secret box: utm-cli refuses that mark.
         self.assertNotIn('data-secret="LLAMA_PORT"', page_text)
         self.assertIn('data-secret="MODEL_URL"', page_text)
-        ported = run(RECIPE2, BASE, [["set", "LLAMA_PORT", "9191"], ["reset", "LLAMA_PORT"]])
+        ported = run(RECIPE2, [["set", "LLAMA_PORT", "9191"], ["reset", "LLAMA_PORT"]])
         self.assertIn("--env LLAMA_PORT=9191", ported["states"][1]["command"])
         self.assertEqual(ported["states"][2]["command"], ported["states"][0]["command"])
         self.assertNotIn("secrets.env", page_text)
-        # The copied line starts the VM only if it was created: with a create that fails, as for a name that is taken, start never runs.
-        log = self.tmp / "calls"
+        # The copied lines as a shell reads them: the build gets the base, the catalog commit and a folder under the
+        # home folder; the VM is started only if it was created, so with a create that fails, as for a name that is
+        # taken, start never runs.
+        log, fake = self.tmp / "calls", self.tmp / "bin"
+        fake.mkdir()
+        environment = {**os.environ, "PATH": f"{fake}:{os.environ['PATH']}", "HOME": "/home/reader"}
         for status, expected in ((1, ["create"]), (0, ["create", "start"])):
             log.write_text("")
-            fake = self.tmp / "bin"
-            fake.mkdir(exist_ok=True)
             (fake / "utm-cli").write_text(f'#!/bin/sh\necho "$1" >> "{log}"\n[ "$1" != create ] || exit {status}\n')
             (fake / "utm-cli").chmod(0o755)
-            r = subprocess.run(["sh", "-c", seen["clipboard"] + "\n"], capture_output=True, text=True, env={**os.environ, "PATH": f"{fake}:{os.environ['PATH']}"})
+            r = subprocess.run(["sh", "-c", seen["clipboard"] + "\n"], capture_output=True, text=True, env=environment)
             self.assertEqual((log.read_text().split(), r.returncode), (expected, status), r.stderr)
+        (fake / "utm-cli").write_text(f'#!/bin/sh\nprintf "%s\\n" "$@" > "{log}"\n')
+        for text, expected in ((seen["build"], ["build", "--base", BASE, "--catalog-commit", commit, "--output", f"/home/reader/utm-bases/{BASE}"]),
+                               (seen["clipboard"].split(" && ")[0], ["create", "my vm", "--catalog-commit", commit, "--base", f"/home/reader/utm-bases/{BASE}/{BASE}.utm", "--app", "llama.cpp/b13499-r2"])):
+            subprocess.run(["sh", "-c", text + "\n"], check=True, env=environment)
+            self.assertEqual(log.read_text().splitlines(), expected)
         # Another revision is another page with its own data: nothing of this one is in it.
-        other = run(RECIPE, BASE, [])
+        other = run(RECIPE, [])
         self.assertEqual(other["states"][0]["command"], head.replace("b13499-r2", "b13499-r1") + start)
-        mlx = run(MLX2, MAC, [["set", "PORT", "8081"]])
-        self.assertIn(f"--base {MAC} \\\n  --app mlx-lm/0.32.2-r2 \\\n  --env PORT=8081", mlx["clipboard"])
 
 
 class TestedCombinations(Copy):
     def records(self):
         bases, apps = self.repo.bases(), self.repo.apps()
-        return self.repo.tested(bases, apps), bases, apps
+        return *self.repo.tested(bases, apps), bases, apps
 
-    def test_every_record_names_the_exact_files_and_pins_of_the_tree(self):
-        records, bases, apps = self.records()
-        self.assertEqual(sorted((r["base"], r["application"]) for r in records),
-                         sorted((b["id"], f"{a['name']}/{a['release']}-{a['revision']}") for b in bases for a in apps if a["os"] == b["os"]))
-        for r in records:
-            app = next(a for a in apps if f"{a['name']}/{a['release']}-{a['revision']}" == r["application"] and r["base"].startswith(a["os"]))
-            self.assertEqual(r["application_files"], {name: c.sha256(self.root / app["path"] / name) for name in app["files"]})
+    def labels(self, files, path, tag):
+        """What the site says about one application revision on one base: on the first page, on the application's
+        page and, when that base is the reference, in the export."""
+        offer = next(o for o in page_data(files[f"{path}/index.html"])["bases"] if o["id"] == tag)
+        row = re.search(rf'{re.escape(path)}/">[^<]+</a> \([^)]*\), ((?:not )?tested) on this VM', section(files["index.html"], tag))[1]
+        return offer["tested"], row == "tested"
+
+    def test_the_committed_records_are_well_formed_and_count_only_for_the_inputs_they_name(self):
+        current, earlier, bases, apps = self.records()
+        self.assertTrue(current + earlier)
+        for record in current + earlier:
+            base = next(b for b in bases if b["id"] == record["base"])
+            app = next(a for a in apps if c.identifier(a) == record["application"] and a["os"] == base["platform"])
+            exact = record["application_files"] == {name: c.sha256(self.root / app["path"] / name) for name in app["files"]} and \
+                all(record["base_inputs"][k] == v for k, v in c.base_inputs(base).items())
+            self.assertEqual(exact, record in current, f"{record['application']} on {record['base']}")
+        files, _ = self.files()
+        for base in bases:
+            for app in (a for a in apps if base in c.eligible(a, bases)):
+                tested = any((r["base"], r["application"]) == (base["id"], c.identifier(app)) for r in current)
+                self.assertEqual(self.labels(files, app["path"], base["id"]), (tested, tested), f"{app['path']} on {base['id']}")
         self.repo.check()
 
-    def test_a_recipe_changed_under_its_name_is_no_longer_recorded_as_tested(self):
-        self.edit(f"{RECIPE2}/.env.example", "CONTEXT_SIZE=4096", "CONTEXT_SIZE=8192")
-        self.fails("the recipe's files are not the ones recorded as tested", self.repo.check)
-        # Without its record the revision is simply untested, and its page says so.
-        self.untested("llama.cpp/b13499-r2")
-        self.repo.check()
+    def test_a_recorded_run_counts_for_exactly_its_files_and_inputs(self):
+        (self.root / c.TESTED).write_text("# fixture\n")
+        self.record(BASE, RECIPE2, builder_commit="5" * 40, archive_sha256="6" * 64)                    # what a run may also name
+        self.record(DEB, RECIPE)
+        self.record(MAC, MLX2, builder_commit="5" * 40)
         self.commit()
         files, _ = self.files()
-        self.assertEqual(json.loads(files[f"{RECIPE2}/parameters.json"])["reference_base"]["tested_with_this_application"], False)
-        self.assertIn("no published test on it yet", files[f"{RECIPE2}/index.html"])
-        # The list says the same as the page: its label comes from the records too, not from a heading in the results.
-        self.assertIn(f"## llama.cpp b13499-r2\n", (self.root / f"docs/results/{BASE}.md").read_text())
-        index = files["index.html"]
-        self.assertRegex(index, r'b13499-r2/">llama\.cpp b13499-r2</a> \([^)]*\), not tested on this VM')
-        self.assertRegex(index, r'b13499-r1/">llama\.cpp b13499-r1</a> \([^)]*\), tested on this VM')
-        self.assertEqual(json.loads(files[f"{RECIPE}/parameters.json"])["reference_base"]["tested_with_this_application"], True)
+        self.assertEqual([self.labels(files, path, tag) for tag, path in ((BASE, RECIPE2), (BASE, RECIPE), (DEB, RECIPE2), (DEB, RECIPE), (MAC, MLX2), (MAC, MLX))],
+                         [(True, True), (False, False), (False, False), (True, True), (True, True), (False, False)])     # one distribution's run says nothing about the other
+        self.assertEqual([json.loads(files[f"{p}/parameters.json"])["reference_base"]["tested_with_this_application"] for p in (RECIPE2, RECIPE, MLX2, MLX)], [True, True, True, False])
+        self.assertIn("Results</a>", section(files["index.html"], BASE))
+        self.assertNotIn("this revision has no published test on it yet", files[f"{RECIPE2}/index.html"])
+        self.assertIn("this revision has no published test on it yet", files[f"{MLX}/index.html"])
+        # The recipe changes under its name: the record stays as the record of the earlier files and counts for nothing.
+        self.edit(f"{RECIPE2}/.env.example", "CONTEXT_SIZE=4096", "CONTEXT_SIZE=8192")
+        self.commit()
+        current, earlier, _, _ = self.records()
+        self.assertEqual(([r["application"] for r in earlier], len(current)), (["llama.cpp/b13499-r2"], 2))
+        files, _ = self.files()
+        self.assertEqual((self.labels(files, RECIPE2, BASE), json.loads(files[f"{RECIPE2}/parameters.json"])["reference_base"]["tested_with_this_application"]), ((False, False), False))
+        self.assertIn("this revision has no published test on it yet", files[f"{RECIPE2}/index.html"])
+        # The same for a base whose input changes: every record on it is of the earlier input.
+        self.edit(DEB_CLOUD_INIT, "package_upgrade: false", "package_upgrade: true")
+        self.edit(BUILD_TOML, "# The Metal", "# the Metal")
+        self.commit()
+        self.assertEqual(len(self.records()[0]), 0)
+        files, _ = self.files()
+        self.assertEqual((self.labels(files, RECIPE, DEB), self.labels(files, MLX2, MAC)), ((False, False), (False, False)))
+        self.assertIn("Not tested with these inputs yet.", section(files["index.html"], MAC))
+        self.assertIn("Results of an earlier build under this name", section(files["index.html"], MAC))
+        self.assertIn("Not tested yet", section(files["index.html"], DEB))                             # Debian has no results document
+        self.repo.check()
 
-    def test_a_record_with_other_base_inputs_another_runtime_or_no_evidence_is_refused(self):
+    def test_a_malformed_record_is_refused(self):
+        (self.root / c.TESTED).write_text("# fixture\n")
+        self.record(BASE, RECIPE2)
+        self.record(MAC, MLX2)
+        self.record(DEB, RECIPE2)
         original = (self.root / c.TESTED).read_text()
-        pin = self.repo.sources()[BASE]["sha256"]
-        for old, new, message in ((pin, "0" * 64, "the base's inputs are not the ones recorded"), ('runtime = "mise"', 'runtime = "Docker Compose"', "expected runtime mise"),
+        self.repo.check()
+        pin, long = self.repo.sources("ubuntu")[BASE]["sha256"], self.repo.sources("debian")[DEB]["sha512"]
+        for old, new, message in ((f'source_sha256 = "{pin}"\n', "", "base_inputs names source_sha256, cloud_init_sha256"),
+                                  (f'source_sha512 = "{long}"', f'source_sha256 = "{pin}"', "base_inputs names source_sha512, cloud_init_sha256"),
+                                  (f'source_sha256 = "{pin}"', f'source_sha256 = "{pin}"\nserial = "20261212"', "base_inputs names"),
+                                  (f'source_sha256 = "{pin}"', f'source_sha256 = "{pin}"\nbuilder_commit = "main"', "base_inputs names"),
+                                  ('runtime = "mise"', 'runtime = "Docker Compose"', "expected runtime mise"),
                                   ('backend = "vulkan-venus"', 'backend = "metal-shim"', "backend vulkan-venus"), ("docs/results/ubuntu-26.04-arm64-r1.md", "docs/results/none.md", "evidence must be a file"),
-                                  ('evidence = "docs/results/macos-27-arm64-r1.md"\n', "", "expected exactly"), ('application = "mlx-lm/0.32.2-r2"', 'application = "mlx-lm/9.9.9-r1"', "is not a base and an application")):
-            self.assertIn(old, original)
-            (self.root / c.TESTED).write_text(original.replace(old, new, 1))
-            self.fails(message, self.repo.check)
-        (self.root / c.TESTED).write_text(original + original.split("\n[[tested]]\n", 1)[1].join(["\n[[tested]]\n", ""]))
+                                  ("docs/results/ubuntu-26.04-arm64-r1.md", "README.md", "evidence must be a file"),
+                                  ('evidence = "docs/results/macos-27-arm64-r1.md"\n', "", "expected exactly"), ('application = "mlx-lm/0.32.2-r2"', 'application = "mlx-lm/9.9.9-r1"', "is not a base and an application"),
+                                  (f'base = "{MAC}"', f'base = "{DEB}"', "is not a base and an application of one platform"),
+                                  (f'base = "{DEB}"', 'base = "debian-12-arm64-r1"', "is not a base and an application"),
+                                  ('"compose.yaml" = "', '"compose.yaml" = "z', "application_files names each file")):
+            with self.subTest(message=message, new=new[:40]):
+                self.assertIn(old, original)
+                (self.root / c.TESTED).write_text(original.replace(old, new, 1))
+                self.fails(message, self.repo.check)
+        (self.root / c.TESTED).write_text(original + "\n[[tested]]\n" + original.split("\n[[tested]]\n", 1)[1].split("\n[[tested]]\n")[0])
         self.fails("recorded twice", self.repo.check)
+        (self.root / c.TESTED).write_text("# nothing\n")
+        self.fails("expected [[tested]] records", self.repo.check)
 
 
 class Upstream(Copy):
     def stream(self, *serials, digest=None):
-        pin = self.repo.sources()[BASE]
+        pin = self.repo.sources("ubuntu")[BASE]
         return {"products": {"com.ubuntu.cloud:server:26.04:arm64": {"versions": {
             s: {"items": {"disk1.img": {"sha256": digest or pin["sha256"], "path": f"server/releases/resolute/release-{s}/x.img"}}} for s in serials}}}}
 
@@ -674,11 +1208,12 @@ class Upstream(Copy):
         self.fails("another SHA-256", c.upstream, self.repo, self.stream("20261212", digest=hashlib.sha256(b"x").hexdigest()))
 
     def test_two_revisions_of_one_release(self):
-        sources = self.root / "base-image/ubuntu/sources"
-        r1 = sources.read_text()
-        r2 = r1.replace("-r1=", "-r2=").replace("20261212", "20261220")
+        sources = self.root / SOURCES["ubuntu"]
+        text = sources.read_text()
+        comment, r1 = text[:text.index("[")], text[text.index("["):]
+        r2 = r1.replace('-r1"]', '-r2"]').replace("20261212", "20261220")
         for order in (r1 + r2, r2 + r1):
-            sources.write_text(order)
+            sources.write_text(comment + order)
             self.assertEqual(c.upstream(self.repo, self.stream("20261129", "20261212", "20261215", "20261220")), [])
             report = c.upstream(self.repo, self.stream("20261212", "20261215", "20261220", "20261225"))
             self.assertEqual((len(report), "serial 20261225 is newer than the pinned 20261220" in report[0]), (1, True))
