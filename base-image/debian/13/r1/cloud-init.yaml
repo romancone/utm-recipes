@@ -1,0 +1,63 @@
+#cloud-config
+# Build-only cloud-init document of the Debian 13 ARM64 base, revision r1.
+# Applied once, to the disposable build machine. A copy never sees this document;
+# each copy gets its own first-boot data.
+
+package_update: true
+package_upgrade: false
+packages:
+  # Containers
+  - docker.io
+  - docker-cli
+  - docker-compose
+  # Vulkan through virtio-gpu (Venus)
+  - mesa-vulkan-drivers
+  - libvulkan1
+  - vulkan-tools
+  # Guest services
+  - qemu-guest-agent
+  - openssh-server
+  # The shared workspace's own Python environment
+  - python3-venv
+  # Common utilities
+  - ca-certificates
+  - curl
+  - jq
+  - git
+  - rsync
+  - unzip
+  - zip
+  - htop
+  - tmux
+  - less
+  - lsof
+  - pciutils
+  - bind9-dnsutils
+
+write_files:
+  # A copy takes its first-boot data from a NoCloud seed disk and from nowhere else.
+  - path: /etc/cloud/cloud.cfg.d/90-vm-base-datasource.cfg
+    permissions: "0644"
+    content: |
+      datasource_list: [NoCloud, None]
+
+  # Periodic updates are off in the base. A copy's first-boot data can turn them on.
+  - path: /etc/apt/apt.conf.d/20auto-upgrades
+    permissions: "0644"
+    content: |
+      APT::Periodic::Update-Package-Lists "0";
+      APT::Periodic::Unattended-Upgrade "0";
+
+runcmd:
+  # The kernel comes from trixie-backports. The builder restarts the machine and checks that it runs it.
+  - [sh, -c, "grep -rqs trixie-backports /etc/apt/sources.list /etc/apt/sources.list.d || printf 'Types: deb\\nURIs: http://deb.debian.org/debian\\nSuites: trixie-backports\\nComponents: main\\nSigned-By: /usr/share/keyrings/debian-archive-keyring.gpg\\n' > /etc/apt/sources.list.d/backports.sources"]
+  - [sh, -c, "apt-get update -q && DEBIAN_FRONTEND=noninteractive apt-get install -y -q -t trixie-backports linux-image-arm64"]
+  # The shared workspace: JupyterLab in an environment of its own. The builder adds its helper and its service,
+  # which stays off until a copy's owner enables it.
+  - [python3, -m, venv, /opt/jupyterlab]
+  - [/opt/jupyterlab/bin/pip, install, --quiet, --no-cache-dir, "jupyterlab==4.7.0"]
+  - [systemctl, daemon-reload]
+  - [systemctl, enable, docker.service]
+  # Debian's guest agent is a static unit that udev starts when its channel appears at boot. Installed after
+  # boot, it stays down until the next boot unless it is started here.
+  - [systemctl, start, qemu-guest-agent.service]

@@ -1,1 +1,6 @@
-26.04-arm64-r1=20261212 https://cloud-images.ubuntu.com/releases/resolute/release-20261212/ubuntu-26.04-server-cloudimg-arm64.img sha256:7fd0f52ad740e2ab1b174b3019eded655ed9334a5815098eb0e8c0056b9ee950
+# One record per Ubuntu base revision: Canonical's cloud image by its serial, its address and its SHA-256.
+# docs/build.md shows how each value reaches the builder.
+["26.04-arm64-r1"]
+build = "20261212"
+url = "https://cloud-images.ubuntu.com/releases/resolute/release-20261212/ubuntu-26.04-server-cloudimg-arm64.img"
+sha256 = "7fd0f52ad740e2ab1b174b3019eded655ed9334a5815098eb0e8c0056b9ee950"

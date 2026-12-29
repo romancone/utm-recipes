@@ -1,0 +1,6 @@
+# One record per Debian base revision: Debian's official generic ARM64 cloud image by its full build identifier,
+# its address and the SHA-512 its publisher lists. docs/build.md shows how each value reaches the builder.
+["13-arm64-r1"]
+build = "20261217-2695"
+url = "https://cloud.debian.org/images/cloud/trixie/20261217-2695/debian-13-generic-arm64-20261217-2695.qcow2"
+sha512 = "659b0c994ed75fc74aeeb1b199b25c584caac2128726546343165e9b5bf5598f838cd6ed72c0a8114498722b796bb5cb3b39fce2a7c435f7f431b3ba03b10a9d"
