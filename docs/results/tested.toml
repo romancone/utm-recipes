@@ -1,7 +1,13 @@
 # The combinations of a base and an application that were run end to end on a Mac, each with the exact inputs of
 # that run. A record is evidence for these files and pins and for nothing else: a recipe or a base that changes
-# under the same name is untested until it is run again. `catalog.py check` refuses a record that no longer matches
-# the catalog. utm-cli reads this file to say whether a combination is tested; it never ranks or recommends.
+# under the same name is untested until it is run again. A record that names other inputs than the catalog has now
+# stays here as the record of that earlier run and counts for nothing; `catalog.py check` says how many records
+# are of each kind and refuses one that is malformed. utm-cli reads this file to say whether a combination is
+# tested; it never ranks or recommends.
+#
+# base_inputs names every input of the base: source_sha256 (Ubuntu) or source_sha512 (Debian) with
+# cloud_init_sha256, or restore_build, restore_sha256 and build_config_sha256 (macOS). It may add builder_commit
+# and archive_sha256, the builder and the archive of that run.
 
 [[tested]]
 base = "ubuntu-26.04-arm64-r1"

@@ -1,8 +1,8 @@
-# llama.cpp on Ubuntu
+# llama.cpp on Linux
 
-The llama.cpp server in an Ubuntu VM, on the GPU of the Mac through Vulkan: an OpenAI-compatible HTTP API and a chat page in the browser.
+The llama.cpp server in an Ubuntu or a Debian VM, on the GPU of the Mac through Vulkan: an OpenAI-compatible HTTP API and a chat page in the browser.
 
-It is the unmodified ARM64 container image that llama.cpp publishes for Vulkan, started by Docker Compose. Revisions are folders next to this guide. Each pins the image by digest.
+It is the unmodified ARM64 container image that llama.cpp publishes for Vulkan, started by Docker Compose. Revisions are folders next to this guide. Each pins the image by digest. Ubuntu 26.04 ARM64 r1 and Debian 13 ARM64 r1 share these revisions; the examples below use the Ubuntu base, and `--base debian-13-arm64-r1` selects Debian. Each base is tested on its own, and the catalog page of a revision says for the base you choose whether that combination was tested. While the catalog offers no download of a base, build it ([Build a Linux base](../../../docs/build.md)) and name the bundle of your build instead: `--base <output folder>/<tag>.utm`.
 
 | Revision | Model | Starts with the defaults |
 | --- | --- | --- |
@@ -30,7 +30,7 @@ The VM needs the base's virtual GPU (`/dev/dri/renderD128`). Without it the cont
 **Your own file.** Set `COMPOSE_PROFILES=file` in `b13499-r2`, or use `b13499-r1`. Put the GGUF file into a folder of the VM and name both:
 
 ```sh
-utm-cli ssh llama 'sudo mkdir -p /srv/models && sudo chown ubuntu /srv/models'
+utm-cli ssh llama 'sudo install -d -o vmuser -g vmuser /srv/models'
 utm-cli put llama ~/models/model.gguf /srv/models/model.gguf
 ```
 
@@ -49,7 +49,7 @@ utm-cli ssh llama
 In the VM:
 
 ```sh
-sudo mkdir -p /srv/models && sudo chown ubuntu /srv/models
+sudo install -d -o vmuser -g vmuser /srv/models
 read -rs TOKEN    # paste the token and press Return: it is not shown and not written to the shell history
 printf 'header = "Authorization: Bearer %s"\n' "$TOKEN" | curl -fL --config - -o /srv/models/model.gguf "https://huggingface.co/<owner>/<repository>/resolve/<commit>/<file>.gguf"
 unset TOKEN
@@ -111,7 +111,7 @@ The [recipe](b13499-r1/compose.yaml) downloads no model: you bring a GGUF file t
 On the Mac, copy the model into the VM:
 
 ```bash
-scp -i ~/my-vm/key -P 2222 your-model.gguf ubuntu@127.0.0.1:
+scp -i ~/my-vm/key -P 2222 your-model.gguf vmuser@127.0.0.1:
 ```
 
 In the VM, put it in the model folder and fetch the recipe:
@@ -119,7 +119,7 @@ In the VM, put it in the model folder and fetch the recipe:
 ```bash
 sudo install -D -m 0644 your-model.gguf /srv/models/your-model.gguf && rm your-model.gguf
 mkdir -p ~/llama && cd ~/llama
-R=https://raw.githubusercontent.com/romancone/utm-recipes/main/apps/ubuntu/llama.cpp/b13499-r1
+R=https://raw.githubusercontent.com/romancone/utm-recipes/main/apps/linux/llama.cpp/b13499-r1
 curl -fsSL "$R/compose.yaml" -o compose.yaml
 curl -fsSL "$R/.env.example" -o .env
 ```
@@ -155,14 +155,22 @@ To change the context size, edit `CONTEXT_SIZE` in `.env` and run `docker compos
 The API listens only inside the VM and has no authentication. To use it from the Mac, open a tunnel and browse to `http://127.0.0.1:8080`:
 
 ```bash
-ssh -i ~/my-vm/key -p 2222 -N -L 127.0.0.1:8080:127.0.0.1:8080 ubuntu@127.0.0.1
+ssh -i ~/my-vm/key -p 2222 -N -L 127.0.0.1:8080:127.0.0.1:8080 vmuser@127.0.0.1
 ```
 
 For `b13499-r2` by hand, fetch its two files the same way and start it with `docker compose up -d`: with the defaults of its `.env.example` it downloads the default model itself.
 
 ## Notebooks
 
-The recipe installs no notebook server and no kernel. From a notebook on the Mac or elsewhere, use the HTTP API above with any OpenAI-compatible client; no kernel of its own is needed.
+JupyterLab is part of the base, not of this recipe: `utm-cli workspace llama web` switches it on for the VM and `utm-cli workspace llama cli` switches it off. [The workspace guide](../../../docs/workspace.md) has the modes, the token and the files.
+
+The llama.cpp image is a compiled server and contains no Python, so this application has no kernel of its own: `utm-cli workspace llama kernel ... --service` cannot make one from it. With this application the workspace offers three things:
+
+- **Terminal.** A shell in the VM, for example for `docker compose logs` in `~/.local/share/utm-cli/application`.
+- **Files.** `~/workspace` in the VM, the same folder as over SSH.
+- **API.** A notebook on JupyterLab's own Python can send requests to `http://127.0.0.1:8080/v1` in the VM, as any OpenAI-compatible client does.
+
+A request to the API from a notebook uses the server. It does not run the notebook in the application's environment.
 
 ## Check that it works
 
@@ -170,4 +178,4 @@ The recipe installs no notebook server and no kernel. From a notebook on the Mac
 - The GPU: with `LOG_VERBOSITY=4` the server's log names the Vulkan device and `offloaded N/N layers to GPU`: `utm-cli ssh llama 'cd ~/.local/share/utm-cli/application && docker compose logs' | grep -i -e vulkan -e offloaded`.
 - After `utm-cli restart llama` the same request works again without a new download.
 
-Measured results for exact revisions and bases are in [docs/results](../../../docs/results/). Shared steps, such as installing utm-cli and creating a VM, are in the [walkthrough](../../../docs/walkthrough.md).
+Measured results for exact revisions and bases are in [docs/results](../../../docs/results/). Shared steps are in the [walkthrough](../../../docs/walkthrough.md), in [Build a Linux base](../../../docs/build.md) and in [the workspace guide](../../../docs/workspace.md).
