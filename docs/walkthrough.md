@@ -1,6 +1,8 @@
-# Run an Ubuntu VM with stock UTM
+# Run a Linux VM with stock UTM
 
-This guide takes you from the published image to a running VM by hand. You need no command-line tool from this project. With [utm-cli](https://github.com/romancone/utm-cli#install), one command from the [catalog](https://romancone.github.io/utm-recipes/) does the same and adds an application.
+This guide takes you from an Ubuntu or a Debian image to a running VM by hand. You need no command-line tool from this project for a downloaded image. With [utm-cli](https://github.com/romancone/utm-cli#install), one command from the [catalog](https://romancone.github.io/utm-recipes/) does the same and adds an application.
+
+The steps are the same for both distributions. The examples use `ubuntu-26.04-arm64-r1`; for Debian read `debian-13-arm64-r1`.
 
 | You need | Notes |
 | --- | --- |
@@ -14,22 +16,24 @@ The image contains no user, password or key. You add your own at first boot, so 
 
 Pick one way. Each ends with a stopped VM named `ubuntu-26.04-arm64-r1` in UTM. **Do not start it.** It is the template from which you make your VMs.
 
-**Download.** Save the ZIP from the [download page](https://romancone.github.io/utm-recipes/), then check the file before you open it:
+The [catalog](https://romancone.github.io/utm-recipes/) offers Download and Open in UTM for a base only while a published release matches its recipe exactly. When it offers neither, use Build yourself.
+
+**Download.** Save the ZIP from the catalog, then check the file before you open it:
 
 ```bash
 cd ~/Downloads
 shasum -a 256 ubuntu-26.04-arm64-r1-utm.zip
 ```
 
-Continue only if it prints the SHA-256 shown on the download page. Then unpack it and double-click `ubuntu-26.04-arm64-r1.utm` to import it:
+Continue only if it prints the SHA-256 shown in the catalog. Then unpack it and double-click `ubuntu-26.04-arm64-r1.utm` to import it:
 
 ```bash
 unzip ubuntu-26.04-arm64-r1-utm.zip
 ```
 
-**Open in UTM.** Use the button on the [download page](https://romancone.github.io/utm-recipes/). UTM downloads and imports the same file by itself. It does not check the SHA-256; use Download if you want that check.
+**Open in UTM.** Use the button in the catalog. UTM downloads and imports the same file by itself. It does not check the SHA-256; use Download if you want that check.
 
-**Build yourself.** See [Build the image](build.md). Import the unpacked ZIP it writes, as that page shows, not the read-only `.utm` bundle next to it.
+**Build yourself.** See [Build a Linux base](build.md). Import the unpacked ZIP it writes, as that page shows, not the read-only `.utm` bundle next to it.
 
 ## 2. Write the first-boot data
 
@@ -43,7 +47,7 @@ cat > first-boot/user-data <<EOF
 hostname: my-vm
 ssh_pwauth: false
 users:
-  - name: ubuntu
+  - name: vmuser
     groups: [adm, sudo, docker, render, video]
     sudo: "ALL=(ALL) NOPASSWD:ALL"
     shell: /bin/bash
@@ -74,8 +78,10 @@ Always clone first. A VM's machine ID comes from its UTM identifier: a clone get
 ## 4. Connect
 
 ```bash
-ssh -i ~/my-vm/key -p 2222 ubuntu@127.0.0.1
+ssh -i ~/my-vm/key -p 2222 vmuser@127.0.0.1
 ```
+
+`vmuser` is the account that utm-cli gives every new VM, so the guides use one name. By hand the name is yours to choose in `user-data`.
 
 In the VM, check that first boot is complete and the virtual GPU is there:
 
@@ -86,16 +92,17 @@ vulkaninfo --summary 2>/dev/null | grep deviceName
 
 The first command ends with `status: done`. The second must name `Virtio-GPU Venus`. If it shows only `llvmpipe`, Vulkan runs on the CPU.
 
-You now have a plain Ubuntu VM with Docker, Compose, Vulkan and SSH. You can stop here. The seed disk can be removed from the VM's drives after it has shut down.
+You now have a plain Linux VM with Docker, Compose, Vulkan and SSH. You can stop here. The seed disk can be removed from the VM's drives after it has shut down.
 
 ## 5. Optional: llama.cpp
 
-The application's own guide has everything from here on: [llama.cpp on Ubuntu](../apps/ubuntu/llama.cpp/README.md). It covers the model, the settings, how to connect and how to check that the GPU is used, with [utm-cli](https://github.com/romancone/utm-cli#install) in one command or by hand in a VM made with this walkthrough.
+The application's own guide has everything from here on: [llama.cpp on Linux](../apps/linux/llama.cpp/README.md). It covers the model, the settings, how to connect and how to check that the GPU is used, with [utm-cli](https://github.com/romancone/utm-cli#install) in one command or by hand in a VM made with this walkthrough.
 
 ## Good to know
 
-- **Firewall.** The image sets up no firewall. Ubuntu's and Docker's default network rules apply, and nothing restricts what the VM and its containers can reach. From outside, only the ports you forward reach the VM. Add your own rules if you need a stricter policy.
+- **Firewall.** The image sets up no firewall. The distribution's and Docker's default network rules apply, and nothing restricts what the VM and its containers can reach. From outside, only the ports you forward reach the VM. Add your own rules if you need a stricter policy.
 - **Updates.** Automatic updates are off. Run `sudo apt update && sudo apt upgrade` when you want them.
+- **JupyterLab.** It is in the image and off. [The workspace guide](workspace.md) shows how utm-cli switches it on for a VM that it made.
 - **More VMs.** Repeat steps 2 and 3 with a new folder, `instance-id`, key and host port.
 
 ## Troubleshooting

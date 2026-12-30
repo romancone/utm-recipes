@@ -16,6 +16,8 @@ packages:
   # Guest services
   - qemu-guest-agent
   - openssh-server
+  # The shared workspace's own Python environment
+  - python3-venv
   # Common utilities
   - ca-certificates
   - curl
@@ -48,5 +50,9 @@ write_files:
 runcmd:
   # snapd is not used by the base and would register a device identity of its own.
   - [sh, -c, "DEBIAN_FRONTEND=noninteractive apt-get purge -y snapd && rm -rf /var/lib/snapd /snap /var/snap /root/snap"]
+  # The shared workspace: JupyterLab in an environment of its own. The builder adds its helper and its service,
+  # which stays off until a copy's owner enables it.
+  - [python3, -m, venv, /opt/jupyterlab]
+  - [/opt/jupyterlab/bin/pip, install, --quiet, --no-cache-dir, "jupyterlab==4.7.0"]
   - [systemctl, daemon-reload]
   - [systemctl, enable, docker.service, qemu-guest-agent.service]

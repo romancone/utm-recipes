@@ -1,0 +1,4 @@
+# Whether the revision freeze is in force. See CONTRIBUTING.md, "Revision integrity".
+# false: before the first official release. Recipes, revisions and source records are drafts.
+# true: from the first official release on. What is on the target branch may not change; it cannot be set back.
+frozen = false

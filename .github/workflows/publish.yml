@@ -29,8 +29,8 @@ jobs:
       - name: cloud-init documents
         run: |
           command -v cloud-init >/dev/null || { sudo apt-get update -q && sudo apt-get install -qy cloud-init; }
-          for f in base-image/ubuntu/*/*/cloud-init.yaml; do cloud-init schema --config-file "$f"; done
-      - name: Frozen revisions # nothing that exists in the target branch may change; a new revision is a new folder
+          for f in base-image/*/*/*/cloud-init.yaml; do cloud-init schema --config-file "$f"; done
+      - name: Revision integrity # once catalog/freeze.toml says frozen = true, nothing that exists in the target branch may change
         if: github.event_name == 'pull_request' || github.event_name == 'push'
         env:
           TARGET: ${{ github.event.pull_request.base.sha || github.event.before }}
