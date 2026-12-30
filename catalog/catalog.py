@@ -209,11 +209,13 @@ function render() {
   $('command').textContent = command();
   $('copied').textContent = '';
   $('built').textContent = '';
-  $('evidence').textContent = !b ? '' : b.tested
-    ? 'Tested: exactly these recipe files ran on ' + b.id + ' made from the inputs this catalog pins.'
-    : 'Warning: not tested. No published test ran exactly these recipe files on ' + b.id + ' made from the inputs this catalog pins. It may work; nothing says that it does.' + (b.results ? ' The results linked here are from an earlier build under the same name.' : '');
-  $('evidence').className = b && !b.tested ? 'warning' : '';
-  anchor('results', b && b.results, b && (b.tested ? 'Test results for ' : 'Earlier results for ') + b.id);
+  // The evidence of what the command uses: the published build, or a base built from the pinned inputs.
+  const e = b && (p.own ? b.built : b), published = b && !p.own;
+  $('evidence').textContent = !b ? '' : e.tested
+    ? 'Tested: exactly these recipe files ran on ' + b.id + (published ? ', on the published build offered here.' : ' made from the inputs this catalog pins.')
+    : 'Warning: not tested. No published test ran exactly these recipe files on ' + b.id + (published ? ', on the published build offered here.' + (b.built.tested ? ' A test on a base built from the same inputs is recorded; it is of another build than this download.' : '') : ' made from the inputs this catalog pins.') + ' It may work; nothing says that it does.' + (e.results ? ' The results linked here are from an earlier build under the same name.' : '');
+  $('evidence').className = b && !e.tested ? 'warning' : '';
+  anchor('results', b && e.results, b && (e.tested ? 'Test results for ' : 'Earlier results for ') + b.id);
   $('downloads').hidden = !d;
   anchor('open', d && d.open, 'Open in UTM');
   anchor('zip', d && d.url, d && d.file);
@@ -870,9 +872,12 @@ class Repo:
         for base in eligible(app, bases):
             # The results of the run that matches, or else the earlier results kept under the base's name.
             earlier, release = self.root / f"docs/results/{base['id']}.md", releases.get(base["id"])
-            results = evidence(current, base, app, release)
-            found.append({"id": base["id"], "title": title(base), "tested": recorded(current, base, app, release),
-                          "results": blob + results if results else blob + self.rel(earlier) if earlier.is_file() else None,
+            def shown(release):
+                results = evidence(current, base, app, release)
+                return {"tested": recorded(current, base, app, release), "results": blob + results if results else blob + self.rel(earlier) if earlier.is_file() else None}
+            # Two kinds of evidence. For the download: a run of that build. For a base the reader builds from the
+            # pinned inputs: a run on those inputs. Without a download they are the same.
+            found.append({"id": base["id"], "title": title(base), **shown(release), "built": shown(None),
                           "local_only": base["platform"] == "macos", "guide": blob + SYSTEMS[base["os"]]["guide"],
                           "download": release and {"url": release["url"], "open": "utm://downloadVM?url=" + urllib.parse.quote(release["url"], safe=""), "file": release["file"],
                                                    "size": f"{release['size'] / 1e9:.1f} GB", "sha256": release["sha256"], "manifest": release["manifest"]}})

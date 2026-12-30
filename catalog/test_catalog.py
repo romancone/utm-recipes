@@ -968,6 +968,32 @@ class ApplicationPages(Copy):
         return json.loads(r.stdout)
 
     @unittest.skipUnless(shutil.which("node"), "the page's script is run with node")
+    def test_the_evidence_shown_is_that_of_what_the_command_uses(self):
+        def page(**named):
+            (self.root / c.TESTED).write_text("# fixture\n")
+            self.record(BASE, RECIPE2, **named)
+            commit = self.commit()
+            files, _ = self.files()
+            download, own = self.run_page(files, RECIPE2, [["own", True]])["states"]
+            return commit, download, own
+        self.build(BASE)
+        # A run on the inputs alone, next to a published build of them. The download is not called tested and says
+        # what the record is of; the reader's own build from the same inputs is, with the results of that run.
+        commit, download, own = page()
+        results = {"href": f"{c.REPOSITORY}/blob/{commit}/{RESULTS[BASE]}", "text": f"Test results for {BASE}"}
+        self.assertTrue(download["evidence"].startswith(f"Warning: not tested. No published test ran exactly these recipe files on {BASE}, on the published build offered here."))
+        self.assertIn("A test on a base built from the same inputs is recorded; it is of another build than this download.", download["evidence"])
+        self.assertIn(f"--base {BASE} \\\n", download["command"])
+        self.assertEqual((own["evidence"], own["results"]), (f"Tested: exactly these recipe files ran on {BASE} made from the inputs this catalog pins.", results))
+        self.assertIn(f"--base {c.OUTPUT}/{BASE}/{BASE}.utm", own["command"])
+        self.assertNotEqual(download["results"], results)
+        # A run of exactly the published build: the download is tested, and so is a build from the same inputs.
+        commit, download, own = page(**PUBLISHED)
+        results = {"href": f"{c.REPOSITORY}/blob/{commit}/{RESULTS[BASE]}", "text": f"Test results for {BASE}"}
+        self.assertEqual((download["evidence"], download["results"]), (f"Tested: exactly these recipe files ran on {BASE}, on the published build offered here.", results))
+        self.assertEqual((own["evidence"], own["results"]), (f"Tested: exactly these recipe files ran on {BASE} made from the inputs this catalog pins.", results))
+
+    @unittest.skipUnless(shutil.which("node"), "the page's script is run with node")
     def test_the_selected_base_moves_the_command_the_evidence_and_the_downloads_together(self):
         (self.root / c.TESTED).write_text("# fixture\n")
         self.record(BASE, RECIPE2, **PUBLISHED)
@@ -1009,7 +1035,7 @@ class ApplicationPages(Copy):
         self.assertEqual((mine["base"], mine["address"], mine["downloads"] is not None), (BASE, f"#base={BASE}", True))
         self.assertIn(f"--base ~/'my bases/{BASE}/{BASE}.utm' ", mine["command"])
         self.assertIn(f"--base {BASE} ", published["command"])
-        self.assertEqual((mine["evidence"], published["evidence"]), (first["evidence"], first["evidence"]))
+        self.assertEqual((mine["evidence"], published["evidence"]), (f"Tested: exactly these recipe files ran on {BASE} made from the inputs this catalog pins.", first["evidence"]))
         # Another revision: the chosen base goes along, the page's own default does not.
         self.assertEqual((left["went"], self.run_page(files, RECIPE2, [["revision", "../b13499-r1/"]])["states"][1]["went"]), (f"../b13499-r1/#base={BASE}", "../b13499-r1/"))
         self.assertEqual((seen["clipboard"], seen["build"], seen["built"]), (left["command"], left["build"], "Copied."))
