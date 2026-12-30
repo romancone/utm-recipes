@@ -38,7 +38,7 @@ It checks the archive before extraction, keeps one template that never starts an
 
 ## 3. Record
 
-1. Write the evidence, with the archive's digests and the exact versions, to `docs/results/<tag>.md`, add its record to `docs/results/tested.toml` and commit.
+1. Write the evidence, with the archive's digests and the exact versions, to `docs/results/<tag>.md`, add its record to `docs/results/tested.toml` and commit. The record must name `archive_sha256` and `builder_commit` of exactly the archive you publish, as its manifest has them: without both, or with the values of another build, the site offers the download and does not call it tested.
 2. Put the two files to publish in one new folder. Nothing else is published.
 
 ```bash

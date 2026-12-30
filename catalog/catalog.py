@@ -466,14 +466,14 @@ def matching(records, base, app=None, release=None):
     """The record of a run that matches the catalog: of exactly this application revision on this base, or without
     an application of any run on this base. None when there is no such record.
 
-    Where a download of the base is published, the run must be of that archive: a record that names the archive is
-    taken first, then one that names none and so stands for the inputs alone. A record of another archive of the
-    same inputs is a run of something else than the download, and is not shown next to it. The order of the file
-    never decides between two archives."""
+    Where a download of the base is published, the run must be of that build: the record names the archive's
+    SHA-256 and the builder commit, and both are the release's. A record that names neither stands for the inputs
+    alone. Another build of the same inputs is another artifact, so such a record says nothing about the download,
+    and neither does a record of another archive or builder. The order of the file never decides."""
     found = [r for r in records if r["base"] == base["id"] and (app is None or r["application"] == identifier(app))]
     if release:
-        archive = lambda r: r["base_inputs"].get("archive_sha256")
-        found = [r for r in found if archive(r) == release["sha256"]] + [r for r in found if archive(r) is None]
+        build = {"archive_sha256": release["sha256"], "builder_commit": release["builder"]}
+        found = [r for r in found if all(r["base_inputs"].get(k) == v for k, v in build.items())]
     return found[0] if found else None
 
 
@@ -485,7 +485,7 @@ def evidence(records, base, app=None, release=None):
 
 def recorded(records, base, app, release=None):
     """Whether the records that match the catalog hold a run of exactly this application revision on exactly this
-    base and, where a download is published, on that archive or on the inputs alone."""
+    base and, where a download is published, on that build: its archive and its builder."""
     return matching(records, base, app, release) is not None
 
 
@@ -819,22 +819,22 @@ class Repo:
             (current if exact else earlier).append(record)
         return current, earlier
 
-    def reference_base(self, app, bases, current):
+    def reference_base(self, app, bases, current, releases=None):
         """The one base an application revision is shown with by default: the first eligible base with a record of a
         run of exactly these files on exactly its inputs, or else the first eligible base. The order of the catalog
         decides, so the answer is the same on every run."""
         mine = eligible(app, bases)
         need(mine, f"{app['path']}: no base of this catalog runs a {PLATFORMS[app['os']]['title']} application")
         for base in mine:
-            if recorded(current, base, app):
+            if recorded(current, base, app, (releases or {}).get(base["id"])):
                 return base, True
         return mine[0], False
 
-    def parameters(self, app, bases, commit, current):
+    def parameters(self, app, bases, commit, current, releases=None):
         """The public launch inputs of one application revision, every value read from the pinned files: no user input,
         no secret, nothing that is not in the catalog at `commit`. It names one reference base as the example of
         its command; what a reader selects on the page never changes it."""
-        base, tested = self.reference_base(app, bases, current)
+        base, tested = self.reference_base(app, bases, current, releases)
         blob, tree, raw = f"{REPOSITORY}/blob/{commit}/", f"{REPOSITORY}/tree/{commit}/", f"{RAW}/{commit}/"
         digest, document = SYSTEMS[base["os"]]["digest"], {k: base["input"][k] for k in ("path", "sha256")} | {"url": raw + base["input"]["path"]}
         image = {"build": base["source"]["build"], "url": base["source"]["url"], digest: base["source"][digest]}
@@ -881,7 +881,7 @@ class Repo:
     def app_page(self, app, family, bases, commit, current, releases):
         """The page of one application revision: the recipe as it is, its guide, its build inputs, the choice of a
         base, its settings as a form, and the commands that the browser writes from them. Nothing leaves the page."""
-        parameters = self.parameters(app, bases, commit, current)
+        parameters = self.parameters(app, bases, commit, current, releases)
         blob, tree = f"{REPOSITORY}/blob/{commit}/", f"{REPOSITORY}/tree/{commit}/"
         folder, application, base = self.root / app["path"], parameters["application"], parameters["reference_base"]
         platform, offers = PLATFORMS[app["os"]], self.offers(app, bases, commit, current, releases)

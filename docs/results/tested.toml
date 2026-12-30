@@ -8,6 +8,10 @@
 # base_inputs names every input of the base: source_sha256 (Ubuntu) or source_sha512 (Debian) with
 # cloud_init_sha256, or restore_build, restore_sha256 and build_config_sha256 (macOS). It may add builder_commit
 # and archive_sha256, the builder and the archive of that run.
+#
+# A record that names only the inputs is evidence for a base built from those inputs on a Mac. It says nothing about
+# a published download: another build of the same inputs is another archive. Next to a download the catalog calls
+# a combination tested only when a record names that archive's SHA-256 and the builder commit of its manifest.
 
 [[tested]]
 base = "ubuntu-26.04-arm64-r1"

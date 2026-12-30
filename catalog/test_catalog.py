@@ -32,6 +32,8 @@ GUIDE = "apps/linux/llama.cpp/README.md"
 RESULTS = {BASE: "docs/results/ubuntu-26.04-arm64-r1.md", DEB: "docs/results/r1-bases-2026-12-29.md", MAC: "docs/results/macos-27-arm64-r1.md"}
 
 
+# What a record names when its run was of the build that `build()` publishes: that archive and that builder.
+PUBLISHED = {"archive_sha256": hashlib.sha256(b"archive").hexdigest(), "builder_commit": "b" * 40}
 DOWNLOADS = "utm-recipes/releases/download"                                                         # where a release of a base is, and nothing else of the site
 
 
@@ -968,7 +970,7 @@ class ApplicationPages(Copy):
     @unittest.skipUnless(shutil.which("node"), "the page's script is run with node")
     def test_the_selected_base_moves_the_command_the_evidence_and_the_downloads_together(self):
         (self.root / c.TESTED).write_text("# fixture\n")
-        self.record(BASE, RECIPE2)
+        self.record(BASE, RECIPE2, **PUBLISHED)
         commit = self.commit()
         self.build(BASE)
         files, problems = self.files()
@@ -1164,16 +1166,43 @@ class TestedCombinations(Copy):
         current, earlier, _, _ = self.records()
         self.assertEqual((len(current), len(earlier)), (0, 1))
 
-    def test_next_to_a_download_the_run_is_of_that_archive_whatever_the_order_of_the_records(self):
+    def test_next_to_a_download_the_run_is_of_that_build_whatever_the_order_of_the_records(self):
         base, app = {"id": BASE}, {"name": "x", "release": "1", "revision": "r1"}
-        def run(archive, report): return {"base": BASE, "application": "x/1-r1", "evidence": report, "base_inputs": {"archive_sha256": archive} if archive else {}}
-        first, second, plain = run("a" * 64, "first.md"), run("b" * 64, "second.md"), run(None, "inputs.md")
-        for records in ([first, second, plain], [plain, second, first]):
-            self.assertEqual(c.evidence(records, base, app, {"sha256": "b" * 64}), "second.md")
-            self.assertEqual(c.evidence(records, base, app, {"sha256": "c" * 64}), "inputs.md")               # no run of that archive: the one of the inputs alone
-        self.assertEqual((c.evidence([first, second], base, app, {"sha256": "c" * 64}), c.recorded([first, second], base, app, {"sha256": "c" * 64})), (None, False))
-        self.assertTrue(c.recorded([first, second], base, app, {"sha256": "a" * 64}))
-        self.assertEqual(c.evidence([first, second], base, app), "first.md")                                  # no download: a base built on the Mac
+        def run(report, **build): return {"base": BASE, "application": "x/1-r1", "evidence": report, "base_inputs": build}
+        release = {"sha256": "b" * 64, "builder": "2" * 40}
+        other = run("other.md", archive_sha256="a" * 64, builder_commit="2" * 40)                  # another archive of the same builder
+        exact = run("exact.md", archive_sha256="b" * 64, builder_commit="2" * 40)
+        rebuilt = run("rebuilt.md", archive_sha256="b" * 64, builder_commit="3" * 40)              # the archive's digest with another builder
+        unnamed = run("unnamed.md", archive_sha256="b" * 64)                                       # the archive without its builder
+        plain = run("inputs.md")                                                                   # the inputs alone
+        for records in ([other, rebuilt, unnamed, plain, exact], [exact, plain, unnamed, rebuilt, other]):
+            self.assertEqual((c.evidence(records, base, app, release), c.recorded(records, base, app, release)), ("exact.md", True))
+        # Without a run of exactly that build nothing qualifies the download, the inputs alone least of all.
+        for records in ([plain], [other], [rebuilt], [unnamed], [plain, other, rebuilt, unnamed]):
+            self.assertEqual((c.evidence(records, base, app, release), c.recorded(records, base, app, release)), (None, False), records[0]["evidence"])
+        # No download: the base is built on the Mac from the inputs, and a run on those inputs is its record.
+        self.assertEqual((c.evidence([plain, exact], base, app), c.recorded([other], base, app)), ("inputs.md", True))
+
+    def test_input_only_evidence_does_not_qualify_a_published_build_as_tested(self):
+        def shown(**named):
+            (self.root / c.TESTED).write_text("# fixture\n")
+            self.record(BASE, RECIPE2, **named)
+            self.commit()
+            files, problems = self.files()
+            self.assertEqual(problems, [])
+            offer = next(o for o in page_data(files[f"{RECIPE2}/index.html"])["bases"] if o["id"] == BASE)
+            return (*self.labels(files, RECIPE2, BASE), json.loads(files[f"{RECIPE2}/parameters.json"])["reference_base"]["tested_with_this_application"],
+                    bool(offer["download"]), (offer["results"] or "").endswith("/" + RESULTS[BASE]), "Results</a>" in section(files["index.html"], BASE))
+        # No download is published: the base is built from the inputs, and a run on them counts.
+        self.assertEqual(shown(), (True, True, True, False, True, True))
+        self.build(BASE)
+        # The same record next to a published build: the download is offered and is not called tested, on the
+        # application's page, on the first page and in the export. The earlier results stay linked as such.
+        self.assertEqual(shown()[:4], (False, False, False, True))
+        self.assertEqual(shown(archive_sha256="6" * 64, builder_commit=PUBLISHED["builder_commit"])[:4], (False, False, False, True))     # another archive
+        self.assertEqual(shown(archive_sha256=PUBLISHED["archive_sha256"], builder_commit="5" * 40)[:4], (False, False, False, True))    # another builder
+        self.assertEqual(shown(archive_sha256=PUBLISHED["archive_sha256"])[:4], (False, False, False, True))                             # no builder named
+        self.assertEqual(shown(**PUBLISHED), (True, True, True, True, True, True))
 
     def test_a_recorded_run_counts_for_exactly_its_files_and_inputs(self):
         (self.root / c.TESTED).write_text("# fixture\n")
