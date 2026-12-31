@@ -54,10 +54,11 @@ SYSTEMS = {
     "macos": {"title": "macOS", "platform": "macos", "digest": "sha256", "input": "build.toml", "release": r"\d+",
               "build": r"\d{2}[A-Z]\d{1,4}[a-z]?", "build_is": "a macOS build such as 26C62", "guide": "docs/build-macos.md"},
 }
-# The application platforms: apps/<platform>/. Ubuntu and Debian share the Linux applications. The backend is the
-# GPU path of the guest, under the name a test record and utm-cli use for it.
-PLATFORMS = {"linux": {"title": "Linux", "runtime": "Docker Compose", "backend": "vulkan-venus"},
-             "macos": {"title": "macOS", "runtime": "mise", "backend": "metal-shim"}}
+# The application platforms: apps/<platform>/. Ubuntu and Debian share the Linux applications. The backends are the
+# GPU paths of the guest, under the names a test record and utm-cli use for them: on macOS, Metal through the
+# base's capability shim (metal-shim) and stock Metal without it (metal), which is what PyTorch's MPS runs on.
+PLATFORMS = {"linux": {"title": "Linux", "runtime": "Docker Compose", "backends": ("vulkan-venus",)},
+             "macos": {"title": "macOS", "runtime": "mise", "backends": ("metal-shim", "metal")}}
 # Whether the revision freeze is in force: one key, `frozen`, true or false.
 FREEZE = "catalog/freeze.toml"
 # base-image/macos/<release>/r<N>/build.toml: exactly these tables and keys, as the builder reads them.
@@ -599,7 +600,8 @@ class Repo:
                          f"{key}: service {name} must mount {volume.get('source')} read-only and never create it")
                 images.append(image)
             result.append({"os": "linux", "name": folder.parent.name, "release": m[1], "revision": m[2], "path": key, "files": sorted(found), "hashes": found,
-                           "images": sorted(set(images)), "pins": sorted(set(images)), "settings": settings(example), "interfaces": declared, "runtime": PLATFORMS["linux"]["runtime"]})
+                           "images": sorted(set(images)), "pins": sorted(set(images)), "settings": settings(example), "interfaces": declared, "runtime": PLATFORMS["linux"]["runtime"],
+                           "backends": list(PLATFORMS["linux"]["backends"])})
         result += self.macos_apps()
         return sorted(result, key=lambda a: (a["os"], a["name"], [-n for n in version_key(a["release"])], [-n for n in version_key(a["revision"])]))
 
@@ -651,6 +653,7 @@ class Repo:
                 shim = "utm-metal-shim" in install + start
                 result.append({"os": "macos", "name": name, "release": release, "revision": m[2], "path": key, "files": sorted(found), "hashes": found, "pins": pins,
                                "settings": settings(example), "interfaces": declared, "runtime": PLATFORMS["macos"]["runtime"],
+                               "backends": ["metal-shim" if shim else "metal"],
                                "backend": "Metal with the base's capability shim" if shim else "Metal, without the capability shim"})
                 continue
             need("0.0.0.0" not in start and "--host 127.0.0.1" in start, f"{key}/mise.toml: the start task must listen on 127.0.0.1 only")
@@ -682,6 +685,8 @@ class Repo:
             need(name != "llama.cpp" or shim, f"{key}/mise.toml: llama.cpp must start through utm-metal-shim by default")
             result.append({"os": "macos", "name": name, "release": release, "revision": m[2], "path": key, "files": sorted(found), "hashes": found, "pins": pins,
                            "settings": settings(example), "interfaces": declared, "runtime": PLATFORMS["macos"]["runtime"],
+                           # The GPU paths the start task can take: the default one, and the other where METAL_SHIM chooses.
+                           "backends": [b for b, on in (("metal-shim", True), ("metal", False)) if on == shim or "METAL_SHIM" in start],
                            "backend": "Metal with the base's capability shim by default" if shim else "Metal, without the capability shim by default"})
         return result
 
@@ -836,8 +841,9 @@ class Repo:
                  f"{where}: base_inputs names {', '.join(wanted)} and, where known, {' and '.join(TESTED_EXTRA_INPUTS)}")
             need(isinstance(files, dict) and files and all(isinstance(v, str) and re.fullmatch(HEX64, v) for v in files.values()),
                  f"{where}: application_files names each file of the recipe with its SHA-256")
-            backend = PLATFORMS[base["platform"]]["backend"]
-            need(record["runtime"] == app["runtime"] and record["backend"] == backend, f"{where}: expected runtime {app['runtime']} and backend {backend}")
+            # The GPU path of the run is one this recipe can take: a recipe that never starts through the capability
+            # shim was not run on metal-shim, and one that always does was not run on stock Metal.
+            need(record["runtime"] == app["runtime"] and record["backend"] in app["backends"], f"{where}: expected runtime {app['runtime']} and backend {' or '.join(app['backends'])}")
             need(isinstance(record["evidence"], str) and (self.root / record["evidence"]).is_file() and record["evidence"].startswith("docs/results/"), f"{where}: evidence must be a file under docs/results/")
             need(sum(1 for r in records if r == record) == 1, f"{where}: recorded twice")
             exact = files == app["hashes"] and all(inputs[k] == v for k, v in wanted.items())

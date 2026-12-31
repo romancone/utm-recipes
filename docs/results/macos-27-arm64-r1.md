@@ -191,7 +191,7 @@ Tested on 2026-12-31 on the same Mac and base build as the r1 bases of 2026-12-2
 
 The checks of your own packages, the files, the wrong digest and the second VM were run on an instance that took the same wheel bytes from a file in the VM, before the release existed; the others were run on the instance that downloaded it.
 
-No record in `tested.toml`: a record there names the macOS GPU path `metal-shim`, and this recipe does not use the shim.
+Recorded in `tested.toml` with the backend `metal`: stock Metal through MPS, without the capability shim. The record names the recipe file and the base inputs of this run and counts for nothing else.
 
 Not tested with this revision: another Mac or macOS version, a VM of another size, a VM with no user logged in.
 

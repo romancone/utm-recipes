@@ -89,7 +89,7 @@ class Copy(unittest.TestCase):
         is a fixture: it stands for a run, and exists only in the temporary copy."""
         base, app = self.base(tag), next(a for a in self.repo.apps() if a["path"] == path)
         lines = ["", "[[tested]]", f'base = "{tag}"', f'application = "{c.identifier(app)}"', f'runtime = "{app["runtime"]}"',
-                 f'backend = "{c.PLATFORMS[base["platform"]]["backend"]}"', f'evidence = "{RESULTS[tag]}"', "", "[tested.base_inputs]",
+                 f'backend = "{app["backends"][0]}"', f'evidence = "{RESULTS[tag]}"', "", "[tested.base_inputs]",
                  *(f'{k} = "{v}"' for k, v in {**c.base_inputs(base), **more}.items()), "", "[tested.application_files]", *(f'"{k}" = "{v}"' for k, v in app["hashes"].items()), ""]
         with open(self.root / c.TESTED, "a") as f:
             f.write("\n".join(lines))
@@ -694,6 +694,42 @@ class Environments(Copy):
             self.assertNotIn("--env", shown["clipboard"])
             self.assertEqual((shown["states"][0]["addresses"], shown["states"][0]["downloads"]), ([], None))
             self.assertEqual(shown["build"], f"utm-cli build --base {MAC} \\\n  --catalog-commit {commit} \\\n  --output {c.OUTPUT}/{MAC}")
+
+    def test_the_run_on_stock_metal_is_recorded_for_exactly_its_inputs(self):
+        tested = lambda: c.recorded(self.repo.tested(self.repo.bases(), self.repo.apps())[0], self.base(MAC), self.app())
+        record = next(r for r in self.repo.tested(self.repo.bases(), self.repo.apps())[0] if r["application"] == "pytorch/2.16.0-r1")
+        self.assertEqual((record["backend"], record["runtime"], tested()), ("metal", "mise", True))
+        files, _ = self.files()
+        self.assertNotIn("Warning: not tested", self.shown(files[f"{TORCH}/index.html"]))
+        self.assertIn("pytorch 2.16.0-r1</a> (mise.toml), tested on this VM. Metal, without the capability shim.", files["index.html"])
+        original = (self.root / c.TESTED).read_text()
+        # The shim's name on a recipe that never starts through it, and stock Metal on a guest that has none.
+        self.edit(c.TESTED, 'backend = "metal"', 'backend = "metal-shim"')
+        self.fails("pytorch/2.16.0-r1 on macos-27-arm64-r1): expected runtime mise and backend metal", self.repo.check)
+        (self.root / c.TESTED).write_text(original.replace('backend = "vulkan-venus"', 'backend = "metal"', 1))
+        self.fails("expected runtime Docker Compose and backend vulkan-venus", self.repo.check)
+        # A recipe that chooses with METAL_SHIM may be recorded on either path; the shim records stay as they are.
+        (self.root / c.TESTED).write_text(original)
+        self.assertEqual({r["backend"] for r in self.repo.tested(self.repo.bases(), self.repo.apps())[0] if r["application"].startswith(("llama.cpp/b13526", "mlx-lm"))}, {"metal-shim"})
+        self.assertEqual([a["backends"] for a in self.repo.apps() if a["path"] in (LLAMA2, MLX2, TORCH, RECIPE2)], [["vulkan-venus"], ["metal-shim", "metal"], ["metal-shim", "metal"], ["metal"]])
+        # Other recipe files or another base input: the record stays and counts for nothing.
+        self.edit(f"{TORCH}/mise.toml", "nothing is left running", "nothing stays running")
+        self.assertFalse(tested())
+        self.assertIn("Warning: not tested", self.shown(self.files()[0][f"{TORCH}/index.html"]))
+        self.edit(f"{TORCH}/mise.toml", "nothing stays running", "nothing is left running")
+        self.assertTrue(tested())
+        self.edit(BUILD_TOML, "# The Metal", "# the Metal")
+        self.assertFalse(tested())
+
+    def shown(self, page):
+        """What the page says about the evidence for its reference base, or the page itself without node."""
+        if not shutil.which("node"):
+            return "" if '"tested": true' in page else "Warning: not tested"
+        written = self.tmp / "evidence.html"
+        written.write_text(page)
+        r = subprocess.run(["node", str(HERE / "test_generator.mjs"), str(written), "", "[]"], capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        return json.dumps(json.loads(r.stdout)["states"][0])
 
 
 class Integrity(Copy):
