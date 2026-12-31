@@ -230,7 +230,20 @@ Tested on 2026-12-31 on the same Mac and base build as the r1 bases of 2026-12-2
 
 Recorded in `tested.toml` with the backend `metal`. The record names the recipe files and the base inputs of this run and counts for nothing else.
 
-After this run the workflow initialization in `mise.toml` was changed in review: the workflow is written to a file of its own and moved into place, and marked as saved only after that. The file is now SHA-256 `d63e06baf418…`. That block was checked on its own, with stand-ins for the programs (a normal start, a failed write and the start after it, a workflow the user changed or deleted); no VM ran the changed file. The record above is of the earlier file, so the catalog shows this revision as not tested until it is run again.
+After this run the workflow initialization in `mise.toml` was changed in review: the workflow is written to a file of its own and moved into place, and marked as saved only after that. The file is now SHA-256 `d63e06baf418…`; the checks above ran the earlier file, `7b79e8ed2957…`, which differs in that block alone.
+
+The changed file was then run once, on a new VM created from this catalog at commit `3f2dfb2ce861e79647d2aedeba66bf8709b31e97` with utm-cli 0.6.0:
+
+| Check | Result |
+| --- | --- |
+| Create and start with the defaults | 2 min 56 s to "every interface is verified"; the VM holds the changed `mise.toml` |
+| Workflow | saved and marked; the page's own interface lists "Text to image (SD 1.5)" and returns its seven nodes |
+| One image, seed 29, from the Mac through the forwarded address | 71 s, the first after the start; 0.39 of 255 from the CPU image, PSNR 50 dB; `Device: mps`, torch `2.16.0+utm.1` |
+| `status` and shutdown | service running, page verified; shut down over SSH in 9 s |
+
+The workflow block itself was also run with stand-ins for the programs: a failed write and the start after it, a workflow the user changed, a workflow the user deleted. The browser steps, the restart, the overrides and the 8192 MiB run were not repeated with the changed file.
+
+`tested.toml` has one record for each of the two files. The one that names the current file is of this second run.
 
 Not tested with this revision: ComfyUI's templates and partner nodes, custom nodes, other models than the two Stable Diffusion 1.5 files, a model that needs a login, another Mac or macOS version, less than 6144 MiB.
 
