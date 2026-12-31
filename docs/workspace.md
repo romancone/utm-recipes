@@ -53,6 +53,8 @@ JupyterLab's own Python is for JupyterLab. It holds none of an application's pac
 
 `<kernel>` is the name the kernel gets in JupyterLab. The application keeps running while a kernel is in use.
 
+An application that is itself a Python environment registers its own kernel when it is installed, and needs neither command: [PyTorch on macOS](../apps/macos/pytorch/README.md) is one, with the kernel `pytorch`.
+
 An image without Python has no application kernel. The llama.cpp container image is one: its guide says what the workspace offers there instead. A request to an application's HTTP API from a notebook is a use of the API; it does not run the notebook in the application's environment.
 
 ## Check that it works

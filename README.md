@@ -25,13 +25,14 @@ A macOS VM with its desktop, key-only SSH, mise, uv, Metal and JupyterLab, off: 
 
 ## Applications
 
-Optional. Each runs an inference server on the GPU and is reached from the Mac over SSH forwarding.
+Optional. An inference server runs on the GPU and is reached from the Mac over SSH forwarding; an environment gives you Python with a framework for your own scripts and notebooks.
 
 | Application | Runs on | Guide | Ready-to-use revision | Revision for your own model file |
 | --- | --- | --- | --- | --- |
 | llama.cpp b13499 | Ubuntu 26.04 ARM64 r1 and Debian 13 ARM64 r1, on Vulkan | [llama.cpp on Linux](apps/linux/llama.cpp/README.md) | [r2](apps/linux/llama.cpp/b13499-r2) | [r1](apps/linux/llama.cpp/b13499-r1) |
 | llama.cpp b13526 | macOS 27 ARM64 r1, on Metal | [llama.cpp on macOS](apps/macos/llama.cpp/README.md) | [r2](apps/macos/llama.cpp/b13526-r2) | [r1](apps/macos/llama.cpp/b13526-r1) |
 | MLX LM 0.32.2 | macOS 27 ARM64 r1, on Metal | [MLX LM on macOS](apps/macos/mlx-lm/README.md) | [r2](apps/macos/mlx-lm/0.32.2-r2) | [r1](apps/macos/mlx-lm/0.32.2-r1) |
+| PyTorch 2.16.0 | macOS 27 ARM64 r1, on Metal | [PyTorch on macOS](apps/macos/pytorch/README.md) | [r1](apps/macos/pytorch/2.16.0-r1): an environment, no model and no server | |
 
 A ready-to-use revision starts with its defaults: the application downloads a small public model in the VM on first start. The [catalog](https://romancone.github.io/utm-recipes/) lists every revision; a revision's page shows the whole recipe, lets you change its settings and writes the [utm-cli](https://github.com/romancone/utm-cli#install) command that creates the VM. The same page links `parameters.json`, the revision's public inputs for programs.
 
@@ -47,4 +48,4 @@ What was tested, and with which versions, is in [the results of the r1 bases on 
 
 ## License
 
-Recipes: [Apache License 2.0](LICENSE). Ubuntu, Debian, macOS, the packages in the VM image, llama.cpp, MLX LM, UTM and your models have their own licenses. This project is not affiliated with Canonical, Debian, Apple or UTM.
+Recipes: [Apache License 2.0](LICENSE). Ubuntu, Debian, macOS, the packages in the VM image, llama.cpp, MLX LM, PyTorch, UTM and your models have their own licenses. This project is not affiliated with Canonical, Debian, Apple or UTM.

@@ -74,6 +74,11 @@ TESTED_INPUT_FORMS = {"source_sha256": HEX64, "source_sha512": HEX128, "cloud_in
 # What a macOS application may hold, and what it must hold. Three files is the limit for every recipe.
 MACOS_APP_FILES = ("mise.toml", ".env.example", "uv.lock")
 MACOS_APP_REQUIRED = {"llama.cpp": ("mise.toml", ".env.example")}
+# Applications that are an environment and not a server: they take no model and listen nowhere. Each names the package
+# whose release its folders carry.
+MACOS_ENVIRONMENTS = {"pytorch": "torch"}
+# A wheel taken from one address: <package> @ https://.../<package>-<version>[+<build>]-<tags>.whl#sha256=<digest>
+WHEEL = r"([A-Za-z0-9][A-Za-z0-9._-]*) @ (https://[^\s\"'#]+/\1-([A-Za-z0-9.]+?)((?:\+|%2B)[A-Za-z0-9.]+)?-[^/\s\"'#]+\.whl)#sha256=(" + HEX64 + ")"
 # Where the pages suggest to keep a base that the reader builds; the reader can change it on the page.
 OUTPUT = "~/utm-bases"
 PAGE = """<!doctype html>
@@ -620,18 +625,34 @@ class Repo:
                 pins.append(f"{tool} {version}, {pin['checksum']}")
                 exact = exact or version == release
             packages = re.findall(r"[A-Za-z0-9][A-Za-z0-9._-]*==[A-Za-z0-9.]+", install)
+            wheels = re.findall(WHEEL, install)
+            need(len(wheels) == install.count(" @ "), f"{key}/mise.toml: a package taken from an address must be a wheel of that package at an https address with its sha256")
+            pins += [f"{package} {version}{urllib.parse.unquote(build)}, {address}, sha256:{digest}" for package, address, version, build, digest in wheels]
             if packages:
                 need(re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", str(recipe.get("env", {}).get("UV_EXCLUDE_NEWER"))) or "uv.lock" in found,
                      f"{key}/mise.toml: packages need a uv.lock or env UV_EXCLUDE_NEWER as a UTC time, so that their dependencies do not change")
                 pins += packages + ([f"dependencies as published by {recipe['env']['UV_EXCLUDE_NEWER']}"] if "uv.lock" not in found else ["uv.lock"])
-            need(exact or f"{name}=={release}" in packages, f"{key}/mise.toml: nothing pins the upstream release {release} of the folder name")
-            need("0.0.0.0" not in start and "--host 127.0.0.1" in start, f"{key}/mise.toml: the start task must listen on 127.0.0.1 only")
-            need("MODEL_PATH" in start, f"{key}/mise.toml: the start task must take MODEL_PATH")
+            package = MACOS_ENVIRONMENTS.get(name, name)
+            need(exact or f"{package}=={release}" in packages or any(w[0] == package and w[2] == release for w in wheels),
+                 f"{key}/mise.toml: nothing pins the upstream release {release} of the folder name")
             for word in ("curl ", "wget ", "git clone", "cmake", "make ", "cc ", "clang"):
                 need(word not in install + start, f"{key}/mise.toml: tasks download no model and compile nothing ({word.strip()})")
             need(".env.example" in found or ".env.example" not in (folder / "mise.toml").read_text(), f"{key}/mise.toml: points to .env.example, which is missing")
             example = env_example((folder / ".env.example").read_text(), f"{key}/.env.example") if ".env.example" in found else {}
             declared = interfaces(example, f"{key}/.env.example")
+            if name in MACOS_ENVIRONMENTS:
+                # An environment: nothing to serve and no model to take, so the checks of a server do not apply.
+                need(not declared, f"{key}/.env.example: an environment declares no interface")
+                need(not re.search(r"0\.0\.0\.0|--host|--port|MODEL", install + start), f"{key}/mise.toml: an environment starts no server and takes no model")
+                for variable in settings(example):
+                    need("$" + variable in install + start or "${" + variable in install + start, f"{key}/.env.example: {variable} is not read by a task")
+                shim = "utm-metal-shim" in install + start
+                result.append({"os": "macos", "name": name, "release": release, "revision": m[2], "path": key, "files": sorted(found), "hashes": found, "pins": pins,
+                               "settings": settings(example), "interfaces": declared, "runtime": PLATFORMS["macos"]["runtime"],
+                               "backend": "Metal with the base's capability shim" if shim else "Metal, without the capability shim"})
+                continue
+            need("0.0.0.0" not in start and "--host 127.0.0.1" in start, f"{key}/mise.toml: the start task must listen on 127.0.0.1 only")
+            need("MODEL_PATH" in start, f"{key}/mise.toml: the start task must take MODEL_PATH")
             need("MODEL_PATH" in example or not example, f"{key}/.env.example: MODEL_PATH is missing")
             for variable in settings(example):
                 need("${" + variable in start or "$" + variable in start, f"{key}/.env.example: {variable} is not read by the start task")
@@ -901,6 +922,8 @@ class Repo:
             + (f'<td><label><input type="checkbox" data-secret="{k}"> secret</label></td>' if k not in ports else "<td>port of an interface</td>")
             + f'<td><button type="button" data-reset="{k}">Default</button></td></tr>'
             for k, v in app["settings"].items())
+        settings_text = """<p>The values are the defaults of this revision's <code>.env.example</code>. Change one and it is added to the command; set it back and it is removed.</p>
+<p>The defaults need no credential. Never type a credential here. Tick <em>secret</em> for a setting whose value would be one: its field is cleared and takes no input, and the command carries only its name. The VM gets no line for that setting, not even this default, so you set the value yourself inside the VM over SSH; the application guide has the steps. A setting that holds the port of an interface cannot be marked. Neither this page nor utm-cli stores or delivers a secret.</p>""" if rows else "<p>This revision has no settings.</p>"
         files = "".join(f'<h3>{html.escape(name)}</h3><p>SHA-256 <code>{app["hashes"][name]}</code></p><pre>{html.escape((folder / name).read_text())}</pre>' for name in app["files"])
         inputs = "".join(f"<li><code>{html.escape(p)}</code></li>" for p in app["pins"])
         shared = " The same recipe serves Ubuntu and Debian; each base is tested on its own." if app["os"] == "linux" else ""
@@ -934,8 +957,7 @@ class Repo:
 <p><span id="buildnote"></span> <a id="buildguide" hidden></a></p>
 <p>The build needs utm-cli {CLI_VERSION} or later and no checkout of any repository: it reads this base's pins from the catalog commit in the command.</p>
 <h3>Settings</h3>
-<p>The values are the defaults of this revision's <code>.env.example</code>. Change one and it is added to the command; set it back and it is removed.</p>
-<p>The defaults need no credential. Never type a credential here. Tick <em>secret</em> for a setting whose value would be one: its field is cleared and takes no input, and the command carries only its name. The VM gets no line for that setting, not even this default, so you set the value yourself inside the VM over SSH; the application guide has the steps. A setting that holds the port of an interface cannot be marked. Neither this page nor utm-cli stores or delivers a secret.</p>
+{settings_text}
 <table id="settings">{rows}</table>
 <h3>Command</h3>
 <pre id="command"></pre>

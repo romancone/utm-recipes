@@ -28,6 +28,7 @@ INPUTS = {BASE: CLOUD_INIT, DEB: DEB_CLOUD_INIT, MAC: BUILD_TOML}
 RECIPE, RECIPE2 = "apps/linux/llama.cpp/b13499-r1", "apps/linux/llama.cpp/b13499-r2"
 LLAMA, MLX = "apps/macos/llama.cpp/b13526-r1", "apps/macos/mlx-lm/0.32.2-r1"
 LLAMA2, MLX2 = "apps/macos/llama.cpp/b13526-r2", "apps/macos/mlx-lm/0.32.2-r2"
+TORCH = "apps/macos/pytorch/2.16.0-r1"
 GUIDE = "apps/linux/llama.cpp/README.md"
 RESULTS = {BASE: "docs/results/ubuntu-26.04-arm64-r1.md", DEB: "docs/results/r1-bases-2026-12-29.md", MAC: "docs/results/macos-27-arm64-r1.md"}
 
@@ -132,7 +133,7 @@ class Copy(unittest.TestCase):
 class Recipes(Copy):
     def test_committed_recipes(self):
         bases, apps, frozen = self.repo.check()
-        self.assertEqual(([b["id"] for b in bases], [a["path"] for a in apps], frozen), ([BASE, DEB, MAC], [RECIPE2, RECIPE, LLAMA2, LLAMA, MLX2, MLX], None))
+        self.assertEqual(([b["id"] for b in bases], [a["path"] for a in apps], frozen), ([BASE, DEB, MAC], [RECIPE2, RECIPE, LLAMA2, LLAMA, MLX2, MLX, TORCH], None))
         self.assertEqual([(b["os"], b["platform"], b["input"]["path"]) for b in bases], [("ubuntu", "linux", CLOUD_INIT), ("debian", "linux", DEB_CLOUD_INIT), ("macos", "macos", BUILD_TOML)])
         self.assertEqual({a["os"] for a in apps}, {"linux", "macos"})
         # A record holds the publisher's build, the address and the one digest of its guest, and nothing else.
@@ -598,6 +599,87 @@ class ReadyToUse(Copy):
         self.assertEqual(c.interfaces(c.env_example(text.replace("UTM_VAR_", "# UTM_VAR_"), "x"), "x"), [])
 
 
+class Environments(Copy):
+    """An application that is an environment: no model, no server, nothing left running."""
+
+    def app(self):
+        return next(a for a in self.repo.macos_apps() if a["path"] == TORCH)
+
+    def test_pytorch_is_an_environment_pinned_to_one_wheel(self):
+        app = self.app()
+        self.assertEqual((app["name"], app["release"], app["revision"], app["files"], app["settings"], app["interfaces"]), ("pytorch", "2.16.0", "r1", ["mise.toml"], {}, []))
+        self.assertEqual(app["backend"], "Metal, without the capability shim")
+        wheel = [p for p in app["pins"] if p.startswith("torch 2.16.0+utm.1, https://github.com/romancone/pytorch/releases/download/")]
+        self.assertEqual(len(wheel), 1)
+        self.assertRegex(wheel[0], r"macosx_14_0_arm64\.whl, sha256:[0-9a-f]{64}$")
+        for pin in ("torchvision==0.29.2", "numpy==2.6.0", "ipykernel==7.4.0", "dependencies as published by 2026-12-30T00:00:00Z"):
+            self.assertIn(pin, app["pins"])
+        self.repo.check()
+
+    def test_the_folder_names_the_torch_release_and_the_wheel_has_its_digest(self):
+        for old, new, message in (("torch-2.16.0%2Butm.1-", "torch-2.15.0%2Butm.1-", "nothing pins the upstream release 2.16.0"),
+                                  ("torch @ https://", "torch @ http://", "at an https address with its sha256"),
+                                  ("#sha256=", "#md5=", "at an https address with its sha256"),
+                                  ("torch @ https://github.com/romancone/pytorch/releases/download/v2.16.0-utm.1/torch-", "torch @ https://example.com/other-", "at an https address with its sha256"),
+                                  ('UV_EXCLUDE_NEWER = "2026-12-30T00:00:00Z"', 'UV_EXCLUDE_NEWER = "today"', "UV_EXCLUDE_NEWER")):
+            with self.subTest(new=new):
+                text = (self.root / TORCH / "mise.toml").read_text()
+                self.edit(f"{TORCH}/mise.toml", old, new)
+                self.fails(message, self.repo.macos_apps)
+                (self.root / TORCH / "mise.toml").write_text(text)
+        digest = re.search(r"#sha256=([0-9a-f]{64})", (self.root / TORCH / "mise.toml").read_text())[1]
+        self.edit(f"{TORCH}/mise.toml", digest, digest[:-1])
+        self.fails("at an https address with its sha256", self.repo.macos_apps)
+
+    def test_an_environment_serves_nothing_takes_no_model_and_compiles_nothing(self):
+        start = "echo \"pytorch: notebook kernel pytorch; nothing is left running\""
+        for old, new, message in ((start, start + "\nexec python -m http.server --host 127.0.0.1", "starts no server and takes no model"),
+                                  (start, start + "\nexec python -m http.server --bind 0.0.0.0", "starts no server and takes no model"),
+                                  (start, start + "\necho ${MODEL_PATH:-}", "starts no server and takes no model"),
+                                  ("set -eu\nuv venv", "set -eu\ncurl -O https://example.com/weights\nuv venv", "download no model"),
+                                  ("set -eu\nuv venv", "set -eu\nmake install\nuv venv", "compile nothing")):
+            with self.subTest(new=new):
+                text = (self.root / TORCH / "mise.toml").read_text()
+                self.edit(f"{TORCH}/mise.toml", old, new)
+                self.fails(message, self.repo.macos_apps)
+                (self.root / TORCH / "mise.toml").write_text(text)
+        (self.root / TORCH / ".env.example").write_text("PORT=8888\nUTM_VAR_WEB=http://{PORT}/\n")
+        self.fails("an environment declares no interface", self.repo.macos_apps)
+        (self.root / TORCH / ".env.example").write_text("EXTRA=1\n")
+        self.fails("EXTRA is not read by a task", self.repo.macos_apps)
+
+    def test_a_server_is_still_held_to_its_address_and_its_model(self):
+        self.edit(f"{MLX2}/mise.toml", "--host 127.0.0.1", "--host 0.0.0.0")
+        self.fails("127.0.0.1 only", self.repo.macos_apps)
+        self.edit(f"{MLX2}/mise.toml", "--host 0.0.0.0", "--host 127.0.0.1")
+        self.edit(f"{MLX2}/mise.toml", "mlx-lm==0.32.2", "torch==0.32.2")
+        self.fails("nothing pins the upstream release 0.32.2", self.repo.macos_apps)
+
+    def test_the_page_has_no_settings_no_addresses_and_one_command(self):
+        files, problems = self.files()
+        commit = self.git("rev-parse", "HEAD")
+        page, parameters = files[f"{TORCH}/index.html"], json.loads(files[f"{TORCH}/parameters.json"])
+        self.assertEqual(problems, [])
+        self.assertEqual((parameters["application"]["id"], parameters["application"]["settings"], parameters["application"]["interfaces"]), ("pytorch/2.16.0-r1", [], []))
+        self.assertEqual([f["name"] for f in parameters["application"]["files"]], ["mise.toml"])
+        self.assertEqual(parameters["launch"]["create"], ["utm-cli", "create", "<name>", "--catalog-commit", commit, "--base", MAC, "--app", "pytorch/2.16.0-r1"])
+        self.assertEqual(parameters["launch"]["build"][:4], ["utm-cli", "build", "--base", MAC])
+        self.assertIn("This revision has no settings.", page)
+        self.assertNotIn('<input id="s-', page)
+        self.assertNotIn("utm://", page)                                                              # a macOS base is never a download
+        self.assertIn("<td>pytorch</td><td>macOS</td><td>2.16.0-r1</td>", files["index.html"])
+        if shutil.which("node"):
+            written = self.tmp / "page.html"
+            written.write_text(page)
+            r = subprocess.run(["node", str(HERE / "test_generator.mjs"), str(written), "", "[]"], capture_output=True, text=True)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            shown = json.loads(r.stdout)
+            self.assertIn(f"--base {c.OUTPUT}/{MAC}/{MAC}.utm \\\n  --app pytorch/2.16.0-r1", shown["clipboard"])
+            self.assertNotIn("--env", shown["clipboard"])
+            self.assertEqual((shown["states"][0]["addresses"], shown["states"][0]["downloads"]), ([], None))
+            self.assertEqual(shown["build"], f"utm-cli build --base {MAC} \\\n  --catalog-commit {commit} \\\n  --output {c.OUTPUT}/{MAC}")
+
+
 class Integrity(Copy):
     """Revision integrity against the branch a change is going into, in its two phases."""
 
@@ -863,7 +945,7 @@ class ApplicationPages(Copy):
     def test_the_list_is_compact_and_every_revision_has_its_page_and_parameters(self):
         files, problems = self.files()
         commit = self.git("rev-parse", "HEAD")
-        paths = [RECIPE, RECIPE2, LLAMA, LLAMA2, MLX, MLX2]
+        paths = [RECIPE, RECIPE2, LLAMA, LLAMA2, MLX, MLX2, TORCH]
         self.assertEqual((problems, sorted(files)), ([], sorted(["index.html"] + [f"{p}/{n}" for p in paths for n in ("index.html", "parameters.json")])))
         index = files["index.html"]
         for path in paths:

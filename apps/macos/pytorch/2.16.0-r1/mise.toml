@@ -1,0 +1,26 @@
+# PyTorch 2.16.0 for the macOS 27 ARM64 base: a Python environment with torch, torchvision, numpy and ipykernel in
+# ~/pytorch, for scripts over SSH and as the notebook kernel "pytorch". It serves nothing and takes no model.
+# torch is PyTorch 2.16.0 with one fix for the GPU of a macOS VM (pytorch/pytorch#212046), built from
+# https://github.com/romancone/pytorch and taken from that one release file, checked against its SHA-256 before it
+# is installed. The other packages are the upstream ones from PyPI; the versions of their dependencies are fixed by
+# the date in UV_EXCLUDE_NEWER: uv ignores anything published later.
+[env]
+_.file = ".env"
+UV_EXCLUDE_NEWER = "2026-12-30T00:00:00Z"
+
+[tasks.install]
+run = '''
+set -eu
+uv venv --allow-existing --python 3.12.16 "$HOME/pytorch"
+uv pip install --python "$HOME/pytorch/bin/python" "torch @ https://github.com/romancone/pytorch/releases/download/v2.16.0-utm.1/torch-2.16.0%2Butm.1-cp312-cp312-macosx_14_0_arm64.whl#sha256=bdb35032c8f6b60f8ce902b79981e22aa8821e9feee736351a0b9548524e780f" torchvision==0.29.2 numpy==2.6.0 ipykernel==7.4.0
+"$HOME/pytorch/bin/python" -m ipykernel install --user --name pytorch --display-name "PyTorch 2.16.0"
+'''
+
+# Nothing keeps running: the task reports the environment into the application log and ends. PyTorch uses the GPU of
+# the Mac through stock Metal (MPS); the base's capability shim is not used.
+[tasks.start]
+run = '''
+set -eu
+"$HOME/pytorch/bin/python" -c 'import torch; print("pytorch: torch", torch.__version__, "in ~/pytorch, MPS available:", torch.backends.mps.is_available())'
+echo "pytorch: notebook kernel pytorch; nothing is left running"
+'''
