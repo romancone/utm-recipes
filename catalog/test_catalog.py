@@ -29,6 +29,7 @@ RECIPE, RECIPE2 = "apps/linux/llama.cpp/b13499-r1", "apps/linux/llama.cpp/b13499
 LLAMA, MLX = "apps/macos/llama.cpp/b13526-r1", "apps/macos/mlx-lm/0.32.2-r1"
 LLAMA2, MLX2 = "apps/macos/llama.cpp/b13526-r2", "apps/macos/mlx-lm/0.32.2-r2"
 TORCH = "apps/macos/pytorch/2.16.0-r1"
+SD = "apps/linux/stable-diffusion/5.3.1-r1"
 GUIDE = "apps/linux/llama.cpp/README.md"
 RESULTS = {BASE: "docs/results/ubuntu-26.04-arm64-r1.md", DEB: "docs/results/r1-bases-2026-12-29.md", MAC: "docs/results/macos-27-arm64-r1.md"}
 
@@ -133,7 +134,7 @@ class Copy(unittest.TestCase):
 class Recipes(Copy):
     def test_committed_recipes(self):
         bases, apps, frozen = self.repo.check()
-        self.assertEqual(([b["id"] for b in bases], [a["path"] for a in apps], frozen), ([BASE, DEB, MAC], [RECIPE2, RECIPE, LLAMA2, LLAMA, MLX2, MLX, TORCH], None))
+        self.assertEqual(([b["id"] for b in bases], [a["path"] for a in apps], frozen), ([BASE, DEB, MAC], [RECIPE2, RECIPE, SD, LLAMA2, LLAMA, MLX2, MLX, TORCH], None))
         self.assertEqual([(b["os"], b["platform"], b["input"]["path"]) for b in bases], [("ubuntu", "linux", CLOUD_INIT), ("debian", "linux", DEB_CLOUD_INIT), ("macos", "macos", BUILD_TOML)])
         self.assertEqual({a["os"] for a in apps}, {"linux", "macos"})
         # A record holds the publisher's build, the address and the one digest of its guest, and nothing else.
@@ -237,7 +238,7 @@ class Recipes(Copy):
     def test_linux_applications_have_one_home_shared_by_ubuntu_and_debian(self):
         bases, apps, _ = self.repo.check()
         linux = [a for a in apps if a["os"] == "linux"]
-        self.assertEqual(([a["path"] for a in linux], sorted(p.name for p in (self.root / "apps").iterdir())), ([RECIPE2, RECIPE], ["linux", "macos"]))
+        self.assertEqual(([a["path"] for a in linux], sorted(p.name for p in (self.root / "apps").iterdir())), ([RECIPE2, RECIPE, SD], ["linux", "macos"]))
         for app in linux:
             self.assertEqual([b["id"] for b in c.eligible(app, bases)], [BASE, DEB])
         self.assertEqual([b["id"] for b in c.eligible(next(a for a in apps if a["path"] == MLX2), bases)], [MAC])
@@ -275,11 +276,11 @@ class Releases(Copy):
                 self.assertIn(hashlib.sha256(b"archive").hexdigest(), mine)
                 self.assertEqual((index.count("utm://downloadVM"), "utm://" in section(index, other), DOWNLOADS in section(index, other), DOWNLOADS in section(index, MAC)), (1, False, False, False))
                 # The application pages offer the same download for that base and for no other.
-                for path in (RECIPE, RECIPE2):
+                for path in (RECIPE, RECIPE2, SD):
                     offers = {o["id"]: o["download"] for o in page_data(files[f"{path}/index.html"])["bases"]}
                     self.assertEqual((offers[other], offers[tag]["url"], urllib.parse.unquote(offers[tag]["open"]), offers[tag]["manifest"], offers[tag]["sha256"]),
                                      (None, zip_url, "utm://downloadVM?url=" + zip_url, zip_url.replace("-utm.zip", ".manifest.json"), hashlib.sha256(b"archive").hexdigest()))
-                self.assertEqual(self.offered(files), [f"{RECIPE}/index.html", f"{RECIPE2}/index.html", "index.html"])
+                self.assertEqual(self.offered(files), [f"{RECIPE}/index.html", f"{RECIPE2}/index.html", f"{SD}/index.html", "index.html"])
                 self.assertEqual(self.files()[0], files)
                 self.unbuild()
 
@@ -1013,7 +1014,7 @@ class ApplicationPages(Copy):
     def test_the_list_is_compact_and_every_revision_has_its_page_and_parameters(self):
         files, problems = self.files()
         commit = self.git("rev-parse", "HEAD")
-        paths = [RECIPE, RECIPE2, LLAMA, LLAMA2, MLX, MLX2, TORCH]
+        paths = [RECIPE, RECIPE2, SD, LLAMA, LLAMA2, MLX, MLX2, TORCH]
         self.assertEqual((problems, sorted(files)), ([], sorted(["index.html"] + [f"{p}/{n}" for p in paths for n in ("index.html", "parameters.json")])))
         index = files["index.html"]
         for path in paths:
