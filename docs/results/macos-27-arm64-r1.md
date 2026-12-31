@@ -157,6 +157,44 @@ The same request gave 23 prompt tokens and 100 generated tokens. MLX LM reports 
 
 Not tested with this revision: `MODEL_PATH` with your own folder in a running VM, `METAL_SHIM=on`, less than 6144 MiB, the time of the first request on a slow link.
 
+## pytorch 2.16.0-r1
+
+Tested on 2026-12-31 on the same Mac and base build as the r1 bases of 2026-12-29 (builder `512832b11965bb9b85f145b61bb96dae2a81df38`, restore build 26C62).
+
+| Item | Value |
+| --- | --- |
+| Recipe files | `mise.toml` SHA-256 `cf36b0899b55…`, read by utm-cli from this catalog at commit `24e4a823dc6060bb6f8e428f1ab98afff5f27aed` |
+| torch | `2.16.0+utm.1` from `https://github.com/romancone/pytorch/releases/tag/v2.16.0-utm.1`, commit `6278fbf95cb76ddfbbc25022025d2a9d28fb536c`, wheel SHA-256 `bdb35032c8f6b60f8ce902b79981e22aa8821e9feee736351a0b9548524e780f`, downloaded by the recipe |
+| Other packages | Python 3.12.16, torchvision 0.29.2, numpy 2.6.0, ipykernel 7.4.0, dependencies as published by 2026-12-30 |
+| VM | 4 cores, 6144 MiB, macOS 27.3 (26C62), user logged in at the console, no Xcode and no Command Line Tools |
+| utm-cli | 0.5.0 with the `status` change of romancone/utm-cli#13, built from `32230ddcb1ebbf90ea30e964e011f511e54162c5` |
+| GPU path | Metal through PyTorch's MPS backend, without the capability shim |
+
+| Check | Result |
+| --- | --- |
+| Create and start with the defaults | 33 s to create, 62 s from `utm-cli start` to the environment installed, the 125 MB wheel downloaded and checked. 751 MB on disk |
+| What is installed | `torch 2.16.0+utm.1` from the release address, as the environment's own record says; `~/pytorch/bin/python`; kernel `pytorch` |
+| `utm-cli status` | service passed: the recipe declares no interface and its start task ended without an error |
+| `F.linear` with a bias, 1, 2 and 4 rows, MPS against the CPU | equal. The official 2.16.0 wheel loses the bias for 2 and 4 rows in this VM |
+| 166 outputs and gradients of common operations and modules, MPS against the CPU, `rtol 1e-3, atol 1e-4`, CPU fallback off | 165 agree. One gradient (`BatchNorm2d` with a convolution) differs by 1.5e-4; it differs by 1.1e-4 on the Mac itself |
+| Training, 30 steps of a small convolutional net | Final loss 2.2837064 over SSH and in the notebook kernel; 2.2837067 on the CPU |
+| torchvision | `nms` and `roi_align` equal on MPS and CPU; ResNet-18 output 2.5e-6 from the CPU |
+| GPU work | ResNet-18 training, batch 32 at 96×96: 732 images/s on MPS, 100 on the CPU; the GPU driver recorded 4.9 s of GPU time for the process in 5 s |
+| An operation MPS lacks (`ormqr`) | `NotImplementedError` with fallback off; runs with `PYTORCH_ENABLE_MPS_FALLBACK=1` |
+| Notebook kernel | With Web on, JupyterLab offers `pytorch`; a cell runs in `~/pytorch/bin/python` with the same torch and the same result; 403 without the token |
+| Files | A file and a checkpoint written over SSH are read in the kernel, and the kernel's checkpoint over SSH |
+| Your own packages | `einops` and `timm` installed with uv; torch stays `2.16.0+utm.1` |
+| After `utm-cli restart` | The environment, the packages, the checkpoint and the Web mode are kept; the same results over SSH and in the kernel |
+| Web off | The workspace address stops answering; SSH and MPS work |
+| A wrong digest in the recipe | Refused by uv with "Hash mismatch"; nothing installed |
+| A second new VM from the same base | No PyTorch, no files and no key of the first |
+
+The checks of your own packages, the files, the wrong digest and the second VM were run on an instance that took the same wheel bytes from a file in the VM, before the release existed; the others were run on the instance that downloaded it.
+
+Recorded in `tested.toml` with the backend `metal`: stock Metal through MPS, without the capability shim. The record names the recipe file and the base inputs of this run and counts for nothing else.
+
+Not tested with this revision: another Mac or macOS version, a VM of another size, a VM with no user logged in.
+
 ## Not tested
 
 - Any other model, context size, memory size, Mac, macOS build or UTM version.

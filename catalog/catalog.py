@@ -54,10 +54,11 @@ SYSTEMS = {
     "macos": {"title": "macOS", "platform": "macos", "digest": "sha256", "input": "build.toml", "release": r"\d+",
               "build": r"\d{2}[A-Z]\d{1,4}[a-z]?", "build_is": "a macOS build such as 26C62", "guide": "docs/build-macos.md"},
 }
-# The application platforms: apps/<platform>/. Ubuntu and Debian share the Linux applications. The backend is the
-# GPU path of the guest, under the name a test record and utm-cli use for it.
-PLATFORMS = {"linux": {"title": "Linux", "runtime": "Docker Compose", "backend": "vulkan-venus"},
-             "macos": {"title": "macOS", "runtime": "mise", "backend": "metal-shim"}}
+# The application platforms: apps/<platform>/. Ubuntu and Debian share the Linux applications. The backends are the
+# GPU paths of the guest, under the names a test record and utm-cli use for them: on macOS, Metal through the
+# base's capability shim (metal-shim) and stock Metal without it (metal), which is what PyTorch's MPS runs on.
+PLATFORMS = {"linux": {"title": "Linux", "runtime": "Docker Compose", "backends": ("vulkan-venus",)},
+             "macos": {"title": "macOS", "runtime": "mise", "backends": ("metal-shim", "metal")}}
 # Whether the revision freeze is in force: one key, `frozen`, true or false.
 FREEZE = "catalog/freeze.toml"
 # base-image/macos/<release>/r<N>/build.toml: exactly these tables and keys, as the builder reads them.
@@ -74,6 +75,11 @@ TESTED_INPUT_FORMS = {"source_sha256": HEX64, "source_sha512": HEX128, "cloud_in
 # What a macOS application may hold, and what it must hold. Three files is the limit for every recipe.
 MACOS_APP_FILES = ("mise.toml", ".env.example", "uv.lock")
 MACOS_APP_REQUIRED = {"llama.cpp": ("mise.toml", ".env.example")}
+# Applications that are an environment and not a server: they take no model and listen nowhere. Each names the package
+# whose release its folders carry.
+MACOS_ENVIRONMENTS = {"pytorch": "torch"}
+# A wheel taken from one address: <package> @ https://.../<package>-<version>[+<build>]-<tags>.whl#sha256=<digest>
+WHEEL = r"([A-Za-z0-9][A-Za-z0-9._-]*) @ (https://[^\s\"'#]+/\1-([A-Za-z0-9.]+?)((?:\+|%2B)[A-Za-z0-9.]+)?-[^/\s\"'#]+\.whl)#sha256=(" + HEX64 + ")(?![0-9A-Za-z])"
 # Where the pages suggest to keep a base that the reader builds; the reader can change it on the page.
 OUTPUT = "~/utm-bases"
 PAGE = """<!doctype html>
@@ -594,7 +600,8 @@ class Repo:
                          f"{key}: service {name} must mount {volume.get('source')} read-only and never create it")
                 images.append(image)
             result.append({"os": "linux", "name": folder.parent.name, "release": m[1], "revision": m[2], "path": key, "files": sorted(found), "hashes": found,
-                           "images": sorted(set(images)), "pins": sorted(set(images)), "settings": settings(example), "interfaces": declared, "runtime": PLATFORMS["linux"]["runtime"]})
+                           "images": sorted(set(images)), "pins": sorted(set(images)), "settings": settings(example), "interfaces": declared, "runtime": PLATFORMS["linux"]["runtime"],
+                           "backends": list(PLATFORMS["linux"]["backends"])})
         result += self.macos_apps()
         return sorted(result, key=lambda a: (a["os"], a["name"], [-n for n in version_key(a["release"])], [-n for n in version_key(a["revision"])]))
 
@@ -620,18 +627,39 @@ class Repo:
                 pins.append(f"{tool} {version}, {pin['checksum']}")
                 exact = exact or version == release
             packages = re.findall(r"[A-Za-z0-9][A-Za-z0-9._-]*==[A-Za-z0-9.]+", install)
-            if packages:
+            wheels = re.findall(WHEEL, install)
+            pins += [f"{package} {version}{urllib.parse.unquote(build)}, {address}, sha256:{digest}" for package, address, version, build, digest in wheels]
+            if packages or wheels:
                 need(re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", str(recipe.get("env", {}).get("UV_EXCLUDE_NEWER"))) or "uv.lock" in found,
                      f"{key}/mise.toml: packages need a uv.lock or env UV_EXCLUDE_NEWER as a UTC time, so that their dependencies do not change")
                 pins += packages + ([f"dependencies as published by {recipe['env']['UV_EXCLUDE_NEWER']}"] if "uv.lock" not in found else ["uv.lock"])
-            need(exact or f"{name}=={release}" in packages, f"{key}/mise.toml: nothing pins the upstream release {release} of the folder name")
-            need("0.0.0.0" not in start and "--host 127.0.0.1" in start, f"{key}/mise.toml: the start task must listen on 127.0.0.1 only")
-            need("MODEL_PATH" in start, f"{key}/mise.toml: the start task must take MODEL_PATH")
             for word in ("curl ", "wget ", "git clone", "cmake", "make ", "cc ", "clang"):
                 need(word not in install + start, f"{key}/mise.toml: tasks download no model and compile nothing ({word.strip()})")
+            # Every address in the task belongs to one such wheel: no other form of a requirement names an address.
+            need(len(wheels) == install.count(" @ ") == install.count("://"),
+                 f"{key}/mise.toml: a package taken from an address must be a wheel of that package at an https address with its sha256")
+            package = MACOS_ENVIRONMENTS.get(name, name)
+            need(exact or f"{package}=={release}" in packages or any(w[0] == package and w[2] == release for w in wheels),
+                 f"{key}/mise.toml: nothing pins the upstream release {release} of the folder name")
             need(".env.example" in found or ".env.example" not in (folder / "mise.toml").read_text(), f"{key}/mise.toml: points to .env.example, which is missing")
             example = env_example((folder / ".env.example").read_text(), f"{key}/.env.example") if ".env.example" in found else {}
             declared = interfaces(example, f"{key}/.env.example")
+            if name in MACOS_ENVIRONMENTS:
+                # An environment: nothing to serve and no model to take, so the checks of a server do not apply.
+                need(not declared, f"{key}/.env.example: an environment declares no interface")
+                need(not re.search(r"0\.0\.0\.0|--host|--port|MODEL", install + start), f"{key}/mise.toml: an environment starts no server and takes no model")
+                for variable in settings(example):
+                    need("$" + variable in install + start or "${" + variable in install + start, f"{key}/.env.example: {variable} is not read by a task")
+                # What the start task runs, not what it mentions: a comment or a printed word names no GPU path.
+                code = re.sub(r"(^|\s)#.*", "", start, flags=re.M)
+                shim = bool(re.search(r"(^|[;&|(]|\bexec)\s*utm-metal-shim\s+run\b", code, flags=re.M))
+                result.append({"os": "macos", "name": name, "release": release, "revision": m[2], "path": key, "files": sorted(found), "hashes": found, "pins": pins,
+                               "settings": settings(example), "interfaces": declared, "runtime": PLATFORMS["macos"]["runtime"],
+                               "backends": ["metal-shim" if shim else "metal"],
+                               "backend": "Metal with the base's capability shim" if shim else "Metal, without the capability shim"})
+                continue
+            need("0.0.0.0" not in start and "--host 127.0.0.1" in start, f"{key}/mise.toml: the start task must listen on 127.0.0.1 only")
+            need("MODEL_PATH" in start, f"{key}/mise.toml: the start task must take MODEL_PATH")
             need("MODEL_PATH" in example or not example, f"{key}/.env.example: MODEL_PATH is missing")
             for variable in settings(example):
                 need("${" + variable in start or "$" + variable in start, f"{key}/.env.example: {variable} is not read by the start task")
@@ -659,6 +687,10 @@ class Repo:
             need(name != "llama.cpp" or shim, f"{key}/mise.toml: llama.cpp must start through utm-metal-shim by default")
             result.append({"os": "macos", "name": name, "release": release, "revision": m[2], "path": key, "files": sorted(found), "hashes": found, "pins": pins,
                            "settings": settings(example), "interfaces": declared, "runtime": PLATFORMS["macos"]["runtime"],
+                           # The GPU paths the start task takes: what it starts by default and with METAL_SHIM on and off.
+                           "backends": [b for b in PLATFORMS["macos"]["backends"] if b in
+                                        {"metal-shim" if c[0] == "utm-metal-shim" else "metal" for s, _, c in
+                                         [(0, None, command)] + [start_command(folder, MODEL_PATH=model, METAL_SHIM=v) for v in ("on", "off")] if s == 0 and c}],
                            "backend": "Metal with the base's capability shim by default" if shim else "Metal, without the capability shim by default"})
         return result
 
@@ -813,8 +845,11 @@ class Repo:
                  f"{where}: base_inputs names {', '.join(wanted)} and, where known, {' and '.join(TESTED_EXTRA_INPUTS)}")
             need(isinstance(files, dict) and files and all(isinstance(v, str) and re.fullmatch(HEX64, v) for v in files.values()),
                  f"{where}: application_files names each file of the recipe with its SHA-256")
-            backend = PLATFORMS[base["platform"]]["backend"]
-            need(record["runtime"] == app["runtime"] and record["backend"] == backend, f"{where}: expected runtime {app['runtime']} and backend {backend}")
+            # The GPU path is one the guest has. For a record of the recipe as it is now it is also one this recipe
+            # takes: a recipe that never starts through the capability shim was not run on metal-shim. A record of
+            # earlier files is of another recipe under the same name, which this one says nothing about.
+            allowed = app["backends"] if files == app["hashes"] else list(PLATFORMS[base["platform"]]["backends"])
+            need(record["runtime"] == app["runtime"] and record["backend"] in allowed, f"{where}: expected runtime {app['runtime']} and backend {' or '.join(allowed)}")
             need(isinstance(record["evidence"], str) and (self.root / record["evidence"]).is_file() and record["evidence"].startswith("docs/results/"), f"{where}: evidence must be a file under docs/results/")
             need(sum(1 for r in records if r == record) == 1, f"{where}: recorded twice")
             exact = files == app["hashes"] and all(inputs[k] == v for k, v in wanted.items())
@@ -901,6 +936,8 @@ class Repo:
             + (f'<td><label><input type="checkbox" data-secret="{k}"> secret</label></td>' if k not in ports else "<td>port of an interface</td>")
             + f'<td><button type="button" data-reset="{k}">Default</button></td></tr>'
             for k, v in app["settings"].items())
+        settings_text = """<p>The values are the defaults of this revision's <code>.env.example</code>. Change one and it is added to the command; set it back and it is removed.</p>
+<p>The defaults need no credential. Never type a credential here. Tick <em>secret</em> for a setting whose value would be one: its field is cleared and takes no input, and the command carries only its name. The VM gets no line for that setting, not even this default, so you set the value yourself inside the VM over SSH; the application guide has the steps. A setting that holds the port of an interface cannot be marked. Neither this page nor utm-cli stores or delivers a secret.</p>""" if rows else "<p>This revision has no settings.</p>"
         files = "".join(f'<h3>{html.escape(name)}</h3><p>SHA-256 <code>{app["hashes"][name]}</code></p><pre>{html.escape((folder / name).read_text())}</pre>' for name in app["files"])
         inputs = "".join(f"<li><code>{html.escape(p)}</code></li>" for p in app["pins"])
         shared = " The same recipe serves Ubuntu and Debian; each base is tested on its own." if app["os"] == "linux" else ""
@@ -934,8 +971,7 @@ class Repo:
 <p><span id="buildnote"></span> <a id="buildguide" hidden></a></p>
 <p>The build needs utm-cli {CLI_VERSION} or later and no checkout of any repository: it reads this base's pins from the catalog commit in the command.</p>
 <h3>Settings</h3>
-<p>The values are the defaults of this revision's <code>.env.example</code>. Change one and it is added to the command; set it back and it is removed.</p>
-<p>The defaults need no credential. Never type a credential here. Tick <em>secret</em> for a setting whose value would be one: its field is cleared and takes no input, and the command carries only its name. The VM gets no line for that setting, not even this default, so you set the value yourself inside the VM over SSH; the application guide has the steps. A setting that holds the port of an interface cannot be marked. Neither this page nor utm-cli stores or delivers a secret.</p>
+{settings_text}
 <table id="settings">{rows}</table>
 <h3>Command</h3>
 <pre id="command"></pre>
