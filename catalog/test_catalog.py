@@ -704,13 +704,29 @@ class Environments(Copy):
         self.assertIn("pytorch 2.16.0-r1</a> (mise.toml), tested on this VM. Metal, without the capability shim.", files["index.html"])
         original = (self.root / c.TESTED).read_text()
         # The shim's name on a recipe that never starts through it, and stock Metal on a guest that has none.
-        self.edit(c.TESTED, 'backend = "metal"', 'backend = "metal-shim"')
+        self.edit(c.TESTED, 'application = "pytorch/2.16.0-r1"\nruntime = "mise"\nbackend = "metal"', 'application = "pytorch/2.16.0-r1"\nruntime = "mise"\nbackend = "metal-shim"')
         self.fails("pytorch/2.16.0-r1 on macos-27-arm64-r1): expected runtime mise and backend metal", self.repo.check)
         (self.root / c.TESTED).write_text(original.replace('backend = "vulkan-venus"', 'backend = "metal"', 1))
         self.fails("expected runtime Docker Compose and backend vulkan-venus", self.repo.check)
         # A recipe that chooses with METAL_SHIM may be recorded on either path; the shim records stay as they are.
         (self.root / c.TESTED).write_text(original)
-        self.assertEqual({r["backend"] for r in self.repo.tested(self.repo.bases(), self.repo.apps())[0] if r["application"].startswith(("llama.cpp/b13526", "mlx-lm"))}, {"metal-shim"})
+        records = [r for group in self.repo.tested(self.repo.bases(), self.repo.apps()) for r in group]
+        self.assertEqual({r["application"].split("/")[0]: r["backend"] for r in records if r["base"] == MAC}, {"llama.cpp": "metal-shim", "mlx-lm": "metal", "pytorch": "metal"})
+        # What the start task runs decides, not what it mentions: a comment and a printed word change nothing.
+        self.edit(f"{TORCH}/mise.toml", "[tasks.start]\nrun = \'\'\'\nset -eu\n", "[tasks.start]\nrun = \'\'\'\nset -eu\n# Stock Metal, not utm-metal-shim run\necho \"no utm-metal-shim run here\"\n")
+        self.assertEqual(self.app()["backends"], ["metal"])
+        self.edit(f"{TORCH}/mise.toml", "# Stock Metal, not utm-metal-shim run\necho \"no utm-metal-shim run here\"\n", "")
+        self.assertTrue(tested())
+        # A recipe edited to stock Metal alone keeps the shim record of its earlier files as an earlier run.
+        current, earlier = self.repo.tested(self.repo.bases(), self.repo.apps())
+        text = (self.root / LLAMA2 / "mise.toml").read_text()
+        self.edit(f"{LLAMA2}/mise.toml", "# METAL_SHIM=on starts", "# Edited. METAL_SHIM=on starts")
+        after = self.repo.tested(self.repo.bases(), self.repo.apps())
+        self.assertEqual((len(after[0]), len(after[1])), (len(current) - 1, len(earlier) + 1))
+        (self.root / c.TESTED).write_text(original.replace('application = "llama.cpp/b13526-r2"\nruntime = "mise"\nbackend = "metal-shim"', 'application = "llama.cpp/b13526-r2"\nruntime = "mise"\nbackend = "vulkan-venus"', 1))
+        self.fails("expected runtime mise and backend metal-shim or metal", self.repo.check)
+        (self.root / c.TESTED).write_text(original)
+        (self.root / LLAMA2 / "mise.toml").write_text(text)
         self.assertEqual([a["backends"] for a in self.repo.apps() if a["path"] in (LLAMA2, MLX2, TORCH, RECIPE2)], [["vulkan-venus"], ["metal-shim", "metal"], ["metal-shim", "metal"], ["metal"]])
         # Other recipe files or another base input: the record stays and counts for nothing.
         self.edit(f"{TORCH}/mise.toml", "nothing is left running", "nothing stays running")

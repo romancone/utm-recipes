@@ -86,7 +86,7 @@ build_config_sha256 = "d44676d401fa9cb8390f5124201de707b140255d994f88a1ebba3bf48
 base = "macos-27-arm64-r1"
 application = "mlx-lm/0.32.2-r2"
 runtime = "mise"
-backend = "metal-shim"
+backend = "metal"
 evidence = "docs/results/macos-27-arm64-r1.md"
 
 [tested.base_inputs]
@@ -103,7 +103,7 @@ build_config_sha256 = "d44676d401fa9cb8390f5124201de707b140255d994f88a1ebba3bf48
 base = "macos-27-arm64-r1"
 application = "mlx-lm/0.32.2-r1"
 runtime = "mise"
-backend = "metal-shim"
+backend = "metal"
 evidence = "docs/results/macos-27-arm64-r1.md"
 
 [tested.base_inputs]
@@ -175,7 +175,7 @@ builder_commit = "512832b11965bb9b85f145b61bb96dae2a81df38"
 base = "macos-27-arm64-r1"
 application = "mlx-lm/0.32.2-r2"
 runtime = "mise"
-backend = "metal-shim"
+backend = "metal"
 evidence = "docs/results/r1-bases-2026-12-29.md"
 
 [tested.base_inputs]

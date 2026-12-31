@@ -650,7 +650,9 @@ class Repo:
                 need(not re.search(r"0\.0\.0\.0|--host|--port|MODEL", install + start), f"{key}/mise.toml: an environment starts no server and takes no model")
                 for variable in settings(example):
                     need("$" + variable in install + start or "${" + variable in install + start, f"{key}/.env.example: {variable} is not read by a task")
-                shim = "utm-metal-shim" in install + start
+                # What the start task runs, not what it mentions: a comment or a printed word names no GPU path.
+                code = re.sub(r"(^|\s)#.*", "", start, flags=re.M)
+                shim = bool(re.search(r"(^|[;&|(]|\bexec)\s*utm-metal-shim\s+run\b", code, flags=re.M))
                 result.append({"os": "macos", "name": name, "release": release, "revision": m[2], "path": key, "files": sorted(found), "hashes": found, "pins": pins,
                                "settings": settings(example), "interfaces": declared, "runtime": PLATFORMS["macos"]["runtime"],
                                "backends": ["metal-shim" if shim else "metal"],
@@ -685,8 +687,10 @@ class Repo:
             need(name != "llama.cpp" or shim, f"{key}/mise.toml: llama.cpp must start through utm-metal-shim by default")
             result.append({"os": "macos", "name": name, "release": release, "revision": m[2], "path": key, "files": sorted(found), "hashes": found, "pins": pins,
                            "settings": settings(example), "interfaces": declared, "runtime": PLATFORMS["macos"]["runtime"],
-                           # The GPU paths the start task can take: the default one, and the other where METAL_SHIM chooses.
-                           "backends": [b for b, on in (("metal-shim", True), ("metal", False)) if on == shim or "METAL_SHIM" in start],
+                           # The GPU paths the start task takes: what it starts by default and with METAL_SHIM on and off.
+                           "backends": [b for b in PLATFORMS["macos"]["backends"] if b in
+                                        {"metal-shim" if c[0] == "utm-metal-shim" else "metal" for s, _, c in
+                                         [(0, None, command)] + [start_command(folder, MODEL_PATH=model, METAL_SHIM=v) for v in ("on", "off")] if s == 0 and c}],
                            "backend": "Metal with the base's capability shim by default" if shim else "Metal, without the capability shim by default"})
         return result
 
@@ -841,9 +845,11 @@ class Repo:
                  f"{where}: base_inputs names {', '.join(wanted)} and, where known, {' and '.join(TESTED_EXTRA_INPUTS)}")
             need(isinstance(files, dict) and files and all(isinstance(v, str) and re.fullmatch(HEX64, v) for v in files.values()),
                  f"{where}: application_files names each file of the recipe with its SHA-256")
-            # The GPU path of the run is one this recipe can take: a recipe that never starts through the capability
-            # shim was not run on metal-shim, and one that always does was not run on stock Metal.
-            need(record["runtime"] == app["runtime"] and record["backend"] in app["backends"], f"{where}: expected runtime {app['runtime']} and backend {' or '.join(app['backends'])}")
+            # The GPU path is one the guest has. For a record of the recipe as it is now it is also one this recipe
+            # takes: a recipe that never starts through the capability shim was not run on metal-shim. A record of
+            # earlier files is of another recipe under the same name, which this one says nothing about.
+            allowed = app["backends"] if files == app["hashes"] else list(PLATFORMS[base["platform"]]["backends"])
+            need(record["runtime"] == app["runtime"] and record["backend"] in allowed, f"{where}: expected runtime {app['runtime']} and backend {' or '.join(allowed)}")
             need(isinstance(record["evidence"], str) and (self.root / record["evidence"]).is_file() and record["evidence"].startswith("docs/results/"), f"{where}: evidence must be a file under docs/results/")
             need(sum(1 for r in records if r == record) == 1, f"{where}: recorded twice")
             exact = files == app["hashes"] and all(inputs[k] == v for k, v in wanted.items())
