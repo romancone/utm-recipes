@@ -628,8 +628,24 @@ class Environments(Copy):
                 self.fails(message, self.repo.macos_apps)
                 (self.root / TORCH / "mise.toml").write_text(text)
         digest = re.search(r"#sha256=([0-9a-f]{64})", (self.root / TORCH / "mise.toml").read_text())[1]
-        self.edit(f"{TORCH}/mise.toml", digest, digest[:-1])
-        self.fails("at an https address with its sha256", self.repo.macos_apps)
+        for broken in (digest[:-1], digest + "0"):                                                   # one character short, one too many
+            with self.subTest(digest=len(broken)):
+                text = (self.root / TORCH / "mise.toml").read_text()
+                self.edit(f"{TORCH}/mise.toml", digest, broken)
+                self.fails("at an https address with its sha256", self.repo.macos_apps)
+                (self.root / TORCH / "mise.toml").write_text(text)
+
+    def test_no_other_requirement_names_an_address_and_a_wheel_alone_still_needs_a_cutoff(self):
+        pins = "torchvision==0.29.2 numpy==2.6.0 ipykernel==7.4.0"
+        for more in ('"extra@https://example.com/extra-1.0-py3-none-any.whl"', "https://example.com/extra-1.0-py3-none-any.whl", '"extra @ file:///tmp/extra-1.0-py3-none-any.whl"'):
+            with self.subTest(more=more):
+                text = (self.root / TORCH / "mise.toml").read_text()
+                self.edit(f"{TORCH}/mise.toml", pins, pins + " " + more)
+                self.fails("at an https address with its sha256", self.repo.macos_apps)
+                (self.root / TORCH / "mise.toml").write_text(text)
+        self.edit(f"{TORCH}/mise.toml", " " + pins, "")
+        self.edit(f"{TORCH}/mise.toml", 'UV_EXCLUDE_NEWER = "2026-12-30T00:00:00Z"\n', "")
+        self.fails("UV_EXCLUDE_NEWER", self.repo.macos_apps)
 
     def test_an_environment_serves_nothing_takes_no_model_and_compiles_nothing(self):
         start = "echo \"pytorch: notebook kernel pytorch; nothing is left running\""

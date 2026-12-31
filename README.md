@@ -34,7 +34,7 @@ Optional. An inference server runs on the GPU and is reached from the Mac over S
 | MLX LM 0.32.2 | macOS 27 ARM64 r1, on Metal | [MLX LM on macOS](apps/macos/mlx-lm/README.md) | [r2](apps/macos/mlx-lm/0.32.2-r2) | [r1](apps/macos/mlx-lm/0.32.2-r1) |
 | PyTorch 2.16.0 | macOS 27 ARM64 r1, on Metal | [PyTorch on macOS](apps/macos/pytorch/README.md) | [r1](apps/macos/pytorch/2.16.0-r1): an environment, no model and no server | |
 
-A ready-to-use revision starts with its defaults: the application downloads a small public model in the VM on first start. The [catalog](https://romancone.github.io/utm-recipes/) lists every revision; a revision's page shows the whole recipe, lets you change its settings and writes the [utm-cli](https://github.com/romancone/utm-cli#install) command that creates the VM. The same page links `parameters.json`, the revision's public inputs for programs.
+A ready-to-use revision of a server starts with its defaults: the application downloads a small public model in the VM on first start. An environment, such as PyTorch, takes no model. The [catalog](https://romancone.github.io/utm-recipes/) lists every revision; a revision's page shows the whole recipe, lets you change its settings and writes the [utm-cli](https://github.com/romancone/utm-cli#install) command that creates the VM. The same page links `parameters.json`, the revision's public inputs for programs.
 
 Ubuntu and Debian share the Linux applications. On a Linux application's page you choose the base; the command, the test evidence and the download follow your choice. Each base is tested on its own: a result for Ubuntu says nothing about Debian. An untested combination is allowed and marked with a warning.
 

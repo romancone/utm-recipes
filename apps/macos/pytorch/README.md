@@ -77,7 +77,7 @@ The environment, your packages and `~/workspace` are on the VM's disk. They surv
 
 ## Check that it works
 
-- `utm-cli status pytorch` reports the service as passed: the recipe declares no interface and its start task ends after printing the environment into `~/Library/Logs/utm-base-app.log`.
+- The recipe's start task prints the environment into `~/Library/Logs/utm-base-app.log` and ends; nothing is left running. `utm-cli status pytorch` reports that as the service having passed only in a utm-cli that contains [romancone/utm-cli#13](https://github.com/romancone/utm-cli/pull/13). utm-cli 0.5.0 reports the service as not running, which is wrong for this recipe: the checks below are the ones that count.
 - The result is right, not only fast. This prints two rows of zeros with this build and the bias with the official wheel in a VM:
 
 ```sh

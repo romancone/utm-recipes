@@ -78,7 +78,7 @@ MACOS_APP_REQUIRED = {"llama.cpp": ("mise.toml", ".env.example")}
 # whose release its folders carry.
 MACOS_ENVIRONMENTS = {"pytorch": "torch"}
 # A wheel taken from one address: <package> @ https://.../<package>-<version>[+<build>]-<tags>.whl#sha256=<digest>
-WHEEL = r"([A-Za-z0-9][A-Za-z0-9._-]*) @ (https://[^\s\"'#]+/\1-([A-Za-z0-9.]+?)((?:\+|%2B)[A-Za-z0-9.]+)?-[^/\s\"'#]+\.whl)#sha256=(" + HEX64 + ")"
+WHEEL = r"([A-Za-z0-9][A-Za-z0-9._-]*) @ (https://[^\s\"'#]+/\1-([A-Za-z0-9.]+?)((?:\+|%2B)[A-Za-z0-9.]+)?-[^/\s\"'#]+\.whl)#sha256=(" + HEX64 + ")(?![0-9A-Za-z])"
 # Where the pages suggest to keep a base that the reader builds; the reader can change it on the page.
 OUTPUT = "~/utm-bases"
 PAGE = """<!doctype html>
@@ -626,17 +626,19 @@ class Repo:
                 exact = exact or version == release
             packages = re.findall(r"[A-Za-z0-9][A-Za-z0-9._-]*==[A-Za-z0-9.]+", install)
             wheels = re.findall(WHEEL, install)
-            need(len(wheels) == install.count(" @ "), f"{key}/mise.toml: a package taken from an address must be a wheel of that package at an https address with its sha256")
             pins += [f"{package} {version}{urllib.parse.unquote(build)}, {address}, sha256:{digest}" for package, address, version, build, digest in wheels]
-            if packages:
+            if packages or wheels:
                 need(re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", str(recipe.get("env", {}).get("UV_EXCLUDE_NEWER"))) or "uv.lock" in found,
                      f"{key}/mise.toml: packages need a uv.lock or env UV_EXCLUDE_NEWER as a UTC time, so that their dependencies do not change")
                 pins += packages + ([f"dependencies as published by {recipe['env']['UV_EXCLUDE_NEWER']}"] if "uv.lock" not in found else ["uv.lock"])
+            for word in ("curl ", "wget ", "git clone", "cmake", "make ", "cc ", "clang"):
+                need(word not in install + start, f"{key}/mise.toml: tasks download no model and compile nothing ({word.strip()})")
+            # Every address in the task belongs to one such wheel: no other form of a requirement names an address.
+            need(len(wheels) == install.count(" @ ") == install.count("://"),
+                 f"{key}/mise.toml: a package taken from an address must be a wheel of that package at an https address with its sha256")
             package = MACOS_ENVIRONMENTS.get(name, name)
             need(exact or f"{package}=={release}" in packages or any(w[0] == package and w[2] == release for w in wheels),
                  f"{key}/mise.toml: nothing pins the upstream release {release} of the folder name")
-            for word in ("curl ", "wget ", "git clone", "cmake", "make ", "cc ", "clang"):
-                need(word not in install + start, f"{key}/mise.toml: tasks download no model and compile nothing ({word.strip()})")
             need(".env.example" in found or ".env.example" not in (folder / "mise.toml").read_text(), f"{key}/mise.toml: points to .env.example, which is missing")
             example = env_example((folder / ".env.example").read_text(), f"{key}/.env.example") if ".env.example" in found else {}
             declared = interfaces(example, f"{key}/.env.example")
