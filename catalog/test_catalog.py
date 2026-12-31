@@ -772,6 +772,15 @@ class Workbenches(Copy):
                 self.edit(f"{COMFY}/mise.toml", old, new)
                 self.fails(message, self.repo.macos_apps)
                 (self.root / COMFY / "mise.toml").write_text(text)
+        # A comment that names the loopback address is no listener: the command itself must name it.
+        text = (self.root / COMFY / "mise.toml").read_text()
+        self.edit(f"{COMFY}/mise.toml", "main.py --listen 127.0.0.1", "main.py --listen")
+        self.edit(f"{COMFY}/mise.toml", 'echo "comfyui: PyTorch', '# --listen 127.0.0.1\necho "comfyui: PyTorch')
+        self.fails("127.0.0.1 only", self.repo.macos_apps)
+        (self.root / COMFY / "mise.toml").write_text(text)
+        self.edit(f"{COMFY}/mise.toml", 'echo "comfyui: PyTorch', '# not 0.0.0.0\necho "comfyui: PyTorch')
+        self.repo.macos_apps()
+        (self.root / COMFY / "mise.toml").write_text(text)
         self.edit(f"{COMFY}/.env.example", "UTM_VAR_WEB_UI=http://{PORT}/\n", "")
         self.fails("declares no interface", self.repo.macos_apps)
 

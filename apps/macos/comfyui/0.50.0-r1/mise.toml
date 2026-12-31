@@ -28,7 +28,9 @@ uv tool install --python 3.12.16 comfy-cli==1.33.0
 # ~/comfyui/data, apart from the program. On first start comfy-cli downloads MODEL_URL into the checkpoints folder
 # of this VM; a file that is already there is not fetched again. An empty MODEL_URL downloads nothing.
 # ComfyUI 0.50.0 opens with a workflow for a 20 GB model and has no template for Stable Diffusion 1.5, so the first
-# start also saves one workflow, "Text to image (SD 1.5)", among your own workflows; it is never written again.
+# start also saves one workflow, "Text to image (SD 1.5)", among your own workflows. It is written to a file of its
+# own and moved into place, and only then marked as saved: a start that fails before that writes it again, and after
+# that it is never written again, also when you delete it.
 [tasks.start]
 run = '''
 set -eu
@@ -42,11 +44,17 @@ if [ -n "${MODEL_URL:-}" ]; then
   fi
 fi
 workflow="$data/user/default/workflows/Text to image (SD 1.5).json"
-if [ ! -e "$data/user/default/workflows" ]; then
+if [ ! -e "$data/.workflow-saved" ]; then
   mkdir -p "$data/user/default/workflows"
-  cat > "$workflow" <<'WORKFLOW'
+  if [ ! -e "$workflow" ]; then
+    rm -f "$data"/.workflow.??????
+    new=$(mktemp "$data/.workflow.XXXXXX")
+    cat > "$new" <<'WORKFLOW'
 {"id":"00000000-0000-4000-8000-000000000029","revision":0,"last_node_id":9,"last_link_id":9,"nodes":[{"id":3,"type":"KSampler","pos":[970,130],"size":[270,262],"flags":{},"order":4,"mode":0,"inputs":[{"name":"model","type":"MODEL","link":1},{"name":"seed","type":"INT","link":null,"widget":{"name":"seed"}},{"name":"steps","type":"INT","link":null,"widget":{"name":"steps"}},{"name":"cfg","type":"FLOAT","link":null,"widget":{"name":"cfg"}},{"name":"sampler_name","type":"COMBO","link":null,"widget":{"name":"sampler_name"}},{"name":"scheduler","type":"COMBO","link":null,"widget":{"name":"scheduler"}},{"name":"positive","type":"CONDITIONING","link":2},{"name":"negative","type":"CONDITIONING","link":3},{"name":"latent_image","type":"LATENT","link":4},{"name":"denoise","type":"FLOAT","link":null,"widget":{"name":"denoise"}}],"outputs":[{"name":"LATENT","type":"LATENT","links":[7]}],"properties":{"Node name for S&R":"KSampler"},"widgets_values":[29,"randomize",20,7,"euler","normal",1]},{"id":4,"type":"CheckpointLoaderSimple","pos":[100,130],"size":[270,98],"flags":{},"order":0,"mode":0,"inputs":[{"name":"ckpt_name","type":"COMBO","link":null,"widget":{"name":"ckpt_name"}}],"outputs":[{"name":"MODEL","type":"MODEL","links":[1]},{"name":"CLIP","type":"CLIP","links":[5,6]},{"name":"VAE","type":"VAE","links":[8]}],"properties":{"Node name for S&R":"CheckpointLoaderSimple"},"widgets_values":["v1-5-pruned-emaonly-fp16.safetensors"]},{"id":5,"type":"EmptyLatentImage","pos":[100,358],"size":[270,106],"flags":{},"order":1,"mode":0,"inputs":[{"name":"width","type":"INT","link":null,"widget":{"name":"width"}},{"name":"height","type":"INT","link":null,"widget":{"name":"height"}},{"name":"batch_size","type":"INT","link":null,"widget":{"name":"batch_size"}}],"outputs":[{"name":"LATENT","type":"LATENT","links":[4]}],"properties":{"Node name for S&R":"EmptyLatentImage"},"widgets_values":[512,512,1]},{"id":6,"type":"CLIPTextEncode","pos":[470,130],"size":[400,200],"flags":{},"order":2,"mode":0,"inputs":[{"name":"text","type":"STRING","link":null,"widget":{"name":"text"}},{"name":"clip","type":"CLIP","link":5}],"outputs":[{"name":"CONDITIONING","type":"CONDITIONING","links":[2]}],"properties":{"Node name for S&R":"CLIPTextEncode"},"widgets_values":["a lighthouse on a rocky cliff at sunset, oil painting, detailed"]},{"id":7,"type":"CLIPTextEncode","pos":[470,460],"size":[400,200],"flags":{},"order":3,"mode":0,"inputs":[{"name":"text","type":"STRING","link":null,"widget":{"name":"text"}},{"name":"clip","type":"CLIP","link":6}],"outputs":[{"name":"CONDITIONING","type":"CONDITIONING","links":[3]}],"properties":{"Node name for S&R":"CLIPTextEncode"},"widgets_values":["blurry, low quality, text, watermark"]},{"id":8,"type":"VAEDecode","pos":[1340,130],"size":[140,46],"flags":{},"order":5,"mode":0,"inputs":[{"name":"samples","type":"LATENT","link":7},{"name":"vae","type":"VAE","link":8}],"outputs":[{"name":"IMAGE","type":"IMAGE","links":[9]}],"properties":{"Node name for S&R":"VAEDecode"}},{"id":9,"type":"SaveImage","pos":[1580,130],"size":[270,58],"flags":{},"order":6,"mode":0,"inputs":[{"name":"images","type":"IMAGE","link":9},{"name":"filename_prefix","type":"STRING","link":null,"widget":{"name":"filename_prefix"}}],"outputs":[{"name":"images","type":"IMAGE","links":null}],"properties":{"Node name for S&R":"SaveImage"},"widgets_values":["ComfyUI"]}],"links":[[1,4,0,3,0,"MODEL"],[2,6,0,3,6,"CONDITIONING"],[3,7,0,3,7,"CONDITIONING"],[4,5,0,3,8,"LATENT"],[5,4,1,6,1,"CLIP"],[6,4,1,7,1,"CLIP"],[7,3,0,8,0,"LATENT"],[8,4,2,8,1,"VAE"],[9,8,0,9,0,"IMAGE"]],"groups":[],"config":{},"extra":{},"version":0.4}
 WORKFLOW
+    mv "$new" "$workflow"
+  fi
+  touch "$data/.workflow-saved"
 fi
 echo "comfyui: PyTorch MPS on stock Metal, no capability shim"
 cd "$(mise where http:comfyui)"

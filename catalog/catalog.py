@@ -663,10 +663,11 @@ class Repo:
                 continue
             if name in MACOS_WORKBENCHES:
                 need(declared, f"{key}/.env.example: the application declares no interface")
-                need("0.0.0.0" not in start and re.search(r"--(listen|host) 127\.0\.0\.1\b", start), f"{key}/mise.toml: the start task must listen on 127.0.0.1 only")
+                # What the start task runs, not what it mentions: a comment names no listener and no GPU path.
+                code = re.sub(r"(^|\s)#.*", "", start, flags=re.M)
+                need("0.0.0.0" not in code and re.search(r"--(listen|host) 127\.0\.0\.1\b", code), f"{key}/mise.toml: the start task must listen on 127.0.0.1 only")
                 for variable in settings(example):
                     need("${" + variable in start or "$" + variable in start, f"{key}/.env.example: {variable} is not read by the start task")
-                code = re.sub(r"(^|\s)#.*", "", start, flags=re.M)
                 shim = bool(re.search(r"(^|[;&|(]|\bexec)\s*utm-metal-shim\s+run\b", code, flags=re.M))
                 result.append({"os": "macos", "name": name, "release": release, "revision": m[2], "path": key, "files": sorted(found), "hashes": found, "pins": pins,
                                "settings": settings(example), "interfaces": declared, "runtime": PLATFORMS["macos"]["runtime"],

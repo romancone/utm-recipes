@@ -230,6 +230,8 @@ Tested on 2026-12-31 on the same Mac and base build as the r1 bases of 2026-12-2
 
 Recorded in `tested.toml` with the backend `metal`. The record names the recipe files and the base inputs of this run and counts for nothing else.
 
+After this run the workflow initialization in `mise.toml` was changed in review: the workflow is written to a file of its own and moved into place, and marked as saved only after that. The file is now SHA-256 `d63e06baf418…`. That block was checked on its own, with stand-ins for the programs (a normal start, a failed write and the start after it, a workflow the user changed or deleted); no VM ran the changed file. The record above is of the earlier file, so the catalog shows this revision as not tested until it is run again.
+
 Not tested with this revision: ComfyUI's templates and partner nodes, custom nodes, other models than the two Stable Diffusion 1.5 files, a model that needs a login, another Mac or macOS version, less than 6144 MiB.
 
 On Ubuntu 26.04 r1 and Debian 13 r1 no ComfyUI recipe is offered. In a `python:3.12-slim-trixie` container on each guest the Venus device is visible, PyTorch 2.16.0 for Linux ARM64 has no backend for it (`cuda` not built, no Vulkan backend), and neither torch-vulkan nor stable-diffusion-cpp-python publishes a Linux ARM64 binary. On the CPU, ComfyUI 0.50.0 ran the 20 steps at 5.6 s per step and was then stopped by the kernel for memory in the 6 GB VM, on both guests.
