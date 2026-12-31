@@ -78,6 +78,9 @@ MACOS_APP_REQUIRED = {"llama.cpp": ("mise.toml", ".env.example")}
 # Applications that are an environment and not a server: they take no model and listen nowhere. Each names the package
 # whose release its folders carry.
 MACOS_ENVIRONMENTS = {"pytorch": "torch"}
+# Applications with an interface of their own that keep their models themselves, in a folder of the VM: they serve
+# on loopback like a server, and the rules for the one model of a server (MODEL_PATH) do not apply.
+MACOS_WORKBENCHES = ("comfyui",)
 # A wheel taken from one address: <package> @ https://.../<package>-<version>[+<build>]-<tags>.whl#sha256=<digest>
 WHEEL = r"([A-Za-z0-9][A-Za-z0-9._-]*) @ (https://[^\s\"'#]+/\1-([A-Za-z0-9.]+?)((?:\+|%2B)[A-Za-z0-9.]+)?-[^/\s\"'#]+\.whl)#sha256=(" + HEX64 + ")(?![0-9A-Za-z])"
 # Where the pages suggest to keep a base that the reader builds; the reader can change it on the page.
@@ -651,6 +654,18 @@ class Repo:
                 for variable in settings(example):
                     need("$" + variable in install + start or "${" + variable in install + start, f"{key}/.env.example: {variable} is not read by a task")
                 # What the start task runs, not what it mentions: a comment or a printed word names no GPU path.
+                code = re.sub(r"(^|\s)#.*", "", start, flags=re.M)
+                shim = bool(re.search(r"(^|[;&|(]|\bexec)\s*utm-metal-shim\s+run\b", code, flags=re.M))
+                result.append({"os": "macos", "name": name, "release": release, "revision": m[2], "path": key, "files": sorted(found), "hashes": found, "pins": pins,
+                               "settings": settings(example), "interfaces": declared, "runtime": PLATFORMS["macos"]["runtime"],
+                               "backends": ["metal-shim" if shim else "metal"],
+                               "backend": "Metal with the base's capability shim" if shim else "Metal, without the capability shim"})
+                continue
+            if name in MACOS_WORKBENCHES:
+                need(declared, f"{key}/.env.example: the application declares no interface")
+                need("0.0.0.0" not in start and re.search(r"--(listen|host) 127\.0\.0\.1\b", start), f"{key}/mise.toml: the start task must listen on 127.0.0.1 only")
+                for variable in settings(example):
+                    need("${" + variable in start or "$" + variable in start, f"{key}/.env.example: {variable} is not read by the start task")
                 code = re.sub(r"(^|\s)#.*", "", start, flags=re.M)
                 shim = bool(re.search(r"(^|[;&|(]|\bexec)\s*utm-metal-shim\s+run\b", code, flags=re.M))
                 result.append({"os": "macos", "name": name, "release": release, "revision": m[2], "path": key, "files": sorted(found), "hashes": found, "pins": pins,

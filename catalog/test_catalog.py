@@ -29,6 +29,7 @@ RECIPE, RECIPE2 = "apps/linux/llama.cpp/b13499-r1", "apps/linux/llama.cpp/b13499
 LLAMA, MLX = "apps/macos/llama.cpp/b13526-r1", "apps/macos/mlx-lm/0.32.2-r1"
 LLAMA2, MLX2 = "apps/macos/llama.cpp/b13526-r2", "apps/macos/mlx-lm/0.32.2-r2"
 TORCH = "apps/macos/pytorch/2.16.0-r1"
+COMFY = "apps/macos/comfyui/0.50.0-r1"
 GUIDE = "apps/linux/llama.cpp/README.md"
 RESULTS = {BASE: "docs/results/ubuntu-26.04-arm64-r1.md", DEB: "docs/results/r1-bases-2026-12-29.md", MAC: "docs/results/macos-27-arm64-r1.md"}
 
@@ -133,7 +134,7 @@ class Copy(unittest.TestCase):
 class Recipes(Copy):
     def test_committed_recipes(self):
         bases, apps, frozen = self.repo.check()
-        self.assertEqual(([b["id"] for b in bases], [a["path"] for a in apps], frozen), ([BASE, DEB, MAC], [RECIPE2, RECIPE, LLAMA2, LLAMA, MLX2, MLX, TORCH], None))
+        self.assertEqual(([b["id"] for b in bases], [a["path"] for a in apps], frozen), ([BASE, DEB, MAC], [RECIPE2, RECIPE, COMFY, LLAMA2, LLAMA, MLX2, MLX, TORCH], None))
         self.assertEqual([(b["os"], b["platform"], b["input"]["path"]) for b in bases], [("ubuntu", "linux", CLOUD_INIT), ("debian", "linux", DEB_CLOUD_INIT), ("macos", "macos", BUILD_TOML)])
         self.assertEqual({a["os"] for a in apps}, {"linux", "macos"})
         # A record holds the publisher's build, the address and the one digest of its guest, and nothing else.
@@ -711,7 +712,7 @@ class Environments(Copy):
         # A recipe that chooses with METAL_SHIM may be recorded on either path; the shim records stay as they are.
         (self.root / c.TESTED).write_text(original)
         records = [r for group in self.repo.tested(self.repo.bases(), self.repo.apps()) for r in group]
-        self.assertEqual({r["application"].split("/")[0]: r["backend"] for r in records if r["base"] == MAC}, {"llama.cpp": "metal-shim", "mlx-lm": "metal", "pytorch": "metal"})
+        self.assertEqual({r["application"].split("/")[0]: r["backend"] for r in records if r["base"] == MAC}, {"llama.cpp": "metal-shim", "mlx-lm": "metal", "pytorch": "metal", "comfyui": "metal"})
         # What the start task runs decides, not what it mentions: a comment and a printed word change nothing.
         self.edit(f"{TORCH}/mise.toml", "[tasks.start]\nrun = \'\'\'\nset -eu\n", "[tasks.start]\nrun = \'\'\'\nset -eu\n# Stock Metal, not utm-metal-shim run\necho \"no utm-metal-shim run here\"\n")
         self.assertEqual(self.app()["backends"], ["metal"])
@@ -746,6 +747,33 @@ class Environments(Copy):
         r = subprocess.run(["node", str(HERE / "test_generator.mjs"), str(written), "", "[]"], capture_output=True, text=True)
         self.assertEqual(r.returncode, 0, r.stderr)
         return json.dumps(json.loads(r.stdout)["states"][0])
+
+
+class Workbenches(Copy):
+    """An application with its own interface that keeps its models itself: it serves on loopback and takes no MODEL_PATH."""
+
+    def app(self):
+        return next(a for a in self.repo.macos_apps() if a["path"] == COMFY)
+
+    def test_comfyui_serves_on_loopback_and_pins_its_source_and_torch(self):
+        app = self.app()
+        self.assertEqual((app["name"], app["release"], app["files"], list(app["settings"]), [i["name"] for i in app["interfaces"]], app["backends"]),
+                         ("comfyui", "0.50.0", [".env.example", "mise.toml"], ["MODEL_URL", "PORT"], ["WEB_UI"], ["metal"]))
+        self.assertTrue(any(p.startswith("http:comfyui 0.50.0, sha256:") for p in app["pins"]))
+        self.assertTrue(any(p.startswith("torch 2.16.0+utm.1, https://github.com/romancone/pytorch/releases/download/") for p in app["pins"]))
+        for pin in ("torchvision==0.29.2", "comfy-cli==1.33.0", "dependencies as published by 2026-12-31T00:00:00Z"):
+            self.assertIn(pin, app["pins"])
+        for old, new, message in (("--listen 127.0.0.1", "--listen 0.0.0.0", "127.0.0.1 only"), ("--listen 127.0.0.1", "--listen", "127.0.0.1 only"),
+                                  ('--port "${PORT:-8188}"', "--port 8188", "PORT is not read by the start task"),
+                                  ('version = "0.50.0"', 'version = "0.49.0"', "nothing pins the upstream release 0.50.0"),
+                                  ("checksum = \"sha256:", "checksum = \"sha1:", "must have an exact version and a sha256 checksum")):
+            with self.subTest(message=message, new=new):
+                text = (self.root / COMFY / "mise.toml").read_text()
+                self.edit(f"{COMFY}/mise.toml", old, new)
+                self.fails(message, self.repo.macos_apps)
+                (self.root / COMFY / "mise.toml").write_text(text)
+        self.edit(f"{COMFY}/.env.example", "UTM_VAR_WEB_UI=http://{PORT}/\n", "")
+        self.fails("declares no interface", self.repo.macos_apps)
 
 
 class Integrity(Copy):
@@ -1013,7 +1041,7 @@ class ApplicationPages(Copy):
     def test_the_list_is_compact_and_every_revision_has_its_page_and_parameters(self):
         files, problems = self.files()
         commit = self.git("rev-parse", "HEAD")
-        paths = [RECIPE, RECIPE2, LLAMA, LLAMA2, MLX, MLX2, TORCH]
+        paths = [RECIPE, RECIPE2, COMFY, LLAMA, LLAMA2, MLX, MLX2, TORCH]
         self.assertEqual((problems, sorted(files)), ([], sorted(["index.html"] + [f"{p}/{n}" for p in paths for n in ("index.html", "parameters.json")])))
         index = files["index.html"]
         for path in paths:
