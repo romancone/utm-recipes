@@ -195,6 +195,45 @@ Recorded in `tested.toml` with the backend `metal`: stock Metal through MPS, wit
 
 Not tested with this revision: another Mac or macOS version, a VM of another size, a VM with no user logged in.
 
+## comfyui 0.50.0-r1
+
+Tested on 2026-12-31 on the same Mac and base build as the r1 bases of 2026-12-29 (builder `512832b11965bb9b85f145b61bb96dae2a81df38`, restore build 26C62).
+
+| Item | Value |
+| --- | --- |
+| Recipe files | `mise.toml` SHA-256 `7b79e8ed2957…`, `.env.example` SHA-256 `416cc79e942f…`, read by utm-cli from a clean local clone of this catalog |
+| ComfyUI | 0.50.0, source archive of tag `v0.50.0` (commit `908b255d84823bcd8449ce149bdd1ef3706a6490`), SHA-256 `c191c43fdf60f40005f546c9a7c4e140a576fc6e655269049ab58264eaba80cb`; front end 1.62.3 |
+| torch | `2.16.0+utm.1` from `https://github.com/romancone/pytorch/releases/tag/v2.16.0-utm.1`, wheel SHA-256 `bdb35032c8f6b60f8ce902b79981e22aa8821e9feee736351a0b9548524e780f` |
+| Other packages | Python 3.12.16, torchvision 0.29.2, comfy-cli 1.33.0, the packages of ComfyUI's `requirements.txt` as published by 2026-12-31 |
+| Model | `v1-5-pruned-emaonly-fp16.safetensors`, 2,132,696,762 bytes, SHA-256 `e9476a13728cd75d8279f6ec8bad753a66a1957ca375a1464dc63b37db6e3916`, from `Comfy-Org/stable-diffusion-v1-5-archive` at commit `9cfd069101959ca3828bf9c04a4419870832b74f`, CreativeML Open RAIL-M. Downloaded by comfy-cli in the VM |
+| VM | 4 cores, 6144 MiB, macOS 27.3 (26C62), user logged in at the console |
+| utm-cli | 0.6.0, the released program, outside a checkout |
+| GPU path | Metal through PyTorch's MPS device, without the capability shim; CPU fallback unset |
+| Workflow | "Text to image (SD 1.5)": 512×512, 20 steps, `euler`, `normal`, CFG 7, seed 29, prompt "a lighthouse on a rocky cliff at sunset, oil painting, detailed", negative "blurry, low quality, text, watermark" |
+
+| Check | Result |
+| --- | --- |
+| Create and start with the defaults | 2 min 47 s from `create` to "every interface is verified", environment installed and model downloaded (21 s) on the way |
+| Page on the Mac | `http://127.0.0.1:8188/` answers; the start page lists "Text to image (SD 1.5)" under Recent; it opens as a graph of seven nodes |
+| First image, in the browser, fresh cache | Run with the workflow as it is: 58.2 s, a 512×512 PNG |
+| Second image, in the browser, prompt changed | "a red fox sitting in a snowy forest, watercolor, soft light": 37.0 s |
+| Download | Save Image in the page starts the browser's download; the same address fetched on the Mac gives PNG files with the SHA-256 of the files in the VM |
+| Right, not only fast | The MPS image differs from the CPU image of the same workflow and seed by 0.3 of 255 on average (PSNR 51 dB). With the official torch 2.16.0 the MPS image differs by 44 on average (PSNR 13 dB): a washed-out picture, no error |
+| GPU work | The VM's GPU driver recorded 20.2 s of GPU time for the ComfyUI process during one 36 s generation; the log says `Device: mps`. On the CPU the same image takes 396 s |
+| After `utm-cli restart` | 31 s to SSH; nothing downloaded; model, workflow and images kept; images in 37.7 s and 32.4 s; `status` service running, page verified |
+| Another model and port | A second VM with `MODEL_URL` set to `v1-5-pruned-emaonly.safetensors` (4.3 GB) and `PORT=8190`: downloaded in 41 s, offered in Load Checkpoint, images in 59 s and 43 s |
+| Your own file | A checkpoint placed in `~/comfyui/data/models/checkpoints` of the running VM is offered without a restart and generates |
+| 8192 MiB | A third VM: first image 57 s, next 24 s, 768×768 in 81 s |
+| Memory | 6144 MiB: 0.5 GB of swap in use after two images, 0.9 GB with the 4.3 GB model. 8192 MiB: 0.7 GB after the 768×768 image |
+| Shutdown | `utm-cli stop`: shut down over SSH in 7 to 9 s, every time |
+| An interrupted model download | Leaves a `.part` file and no file of the final name; the next download completes |
+
+Recorded in `tested.toml` with the backend `metal`. The record names the recipe files and the base inputs of this run and counts for nothing else.
+
+Not tested with this revision: ComfyUI's templates and partner nodes, custom nodes, other models than the two Stable Diffusion 1.5 files, a model that needs a login, another Mac or macOS version, less than 6144 MiB.
+
+On Ubuntu 26.04 r1 and Debian 13 r1 no ComfyUI recipe is offered. In a `python:3.12-slim-trixie` container on each guest the Venus device is visible, PyTorch 2.16.0 for Linux ARM64 has no backend for it (`cuda` not built, no Vulkan backend), and neither torch-vulkan nor stable-diffusion-cpp-python publishes a Linux ARM64 binary. On the CPU, ComfyUI 0.50.0 ran the 20 steps at 5.6 s per step and was then stopped by the kernel for memory in the 6 GB VM, on both guests.
+
 ## Not tested
 
 - Any other model, context size, memory size, Mac, macOS build or UTM version.
