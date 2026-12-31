@@ -206,3 +206,40 @@ builder_commit = "512832b11965bb9b85f145b61bb96dae2a81df38"
 
 [tested.application_files]
 "mise.toml" = "cf36b0899b55d0910b5360c9f3fa60cbfa1ef8d8d8a2dcac77b66e77b7a5c2c5"
+
+# Runs of 2026-12-31 on the Linux bases built on 2026-12-29: Stable Diffusion through LocalAI's stable-diffusion.cpp
+# backend on the Venus device, each guest on its own.
+
+[[tested]]
+base = "debian-13-arm64-r1"
+application = "stable-diffusion/5.3.1-r1"
+runtime = "Docker Compose"
+backend = "vulkan-venus"
+evidence = "docs/results/r1-bases-2026-12-31.md"
+
+[tested.base_inputs]
+source_sha512 = "659b0c994ed75fc74aeeb1b199b25c584caac2128726546343165e9b5bf5598f838cd6ed72c0a8114498722b796bb5cb3b39fce2a7c435f7f431b3ba03b10a9d"
+cloud_init_sha256 = "d16ae38647a583d044fe76ab9fa59ffba220508317c2f43fbd653c845a2ca145"
+builder_commit = "512832b11965bb9b85f145b61bb96dae2a81df38"
+archive_sha256 = "e1eb05d2700047eeaba5fba87bddffd5d0c3f2e82d8dcf529152afc9271ce004"
+
+[tested.application_files]
+".env.example" = "7054e4c43549a9c89f9b7cbf7d612721d6c98e91114361bc72d4d087075aa5e2"
+"compose.yaml" = "3cf547f8f0d67a21b1ccae2b80e9a526383db4c58f769fb683867fa9dcdb5ce5"
+
+[[tested]]
+base = "ubuntu-26.04-arm64-r1"
+application = "stable-diffusion/5.3.1-r1"
+runtime = "Docker Compose"
+backend = "vulkan-venus"
+evidence = "docs/results/r1-bases-2026-12-31.md"
+
+[tested.base_inputs]
+source_sha256 = "7fd0f52ad740e2ab1b174b3019eded655ed9334a5815098eb0e8c0056b9ee950"
+cloud_init_sha256 = "7e7d0c5562905d9a832f73b28709a94484d561c4ec2eeb950166abb1703d8314"
+builder_commit = "512832b11965bb9b85f145b61bb96dae2a81df38"
+archive_sha256 = "9c8a208697ae2474675ad34e92f8093f1d5030a82a50d88419e236f78a201b07"
+
+[tested.application_files]
+".env.example" = "7054e4c43549a9c89f9b7cbf7d612721d6c98e91114361bc72d4d087075aa5e2"
+"compose.yaml" = "3cf547f8f0d67a21b1ccae2b80e9a526383db4c58f769fb683867fa9dcdb5ce5"
