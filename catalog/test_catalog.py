@@ -101,7 +101,7 @@ class Copy(unittest.TestCase):
             call(*args, **kwargs)
         self.assertIn(text, str(raised.exception))
 
-    def build(self, tag=BASE, **manifest):
+    def build(self, tag=DEB, **manifest):
         """A release folder for one Linux base, with a small stand-in archive and the public manifest of the committed
         recipe: ten values, with the one source digest of its guest."""
         base, assets = self.base(tag), self.tmp / "assets" / tag
@@ -259,11 +259,11 @@ class Recipes(Copy):
 
 
 class Releases(Copy):
-    """Download and Open in UTM exist for a Linux base only while its exact release is there, complete and the same
-    as the recipe. Each case is run for Ubuntu and for Debian; the other one has no release meanwhile."""
+    """Download and Open in UTM exist for a Debian base only, and only while its exact release is there, complete and
+    the same as the recipe. An Ubuntu base and a macOS base are never a download, whatever release has their name."""
 
     def test_matching_release(self):
-        for tag, other in ((BASE, DEB), (DEB, BASE)):
+        for tag, other in ((DEB, BASE),):
             with self.subTest(tag):
                 self.build(tag)
                 files, problems = self.files()
@@ -296,13 +296,13 @@ class Releases(Copy):
                 self.assertIn(text, mine)
             for absent in ("git clone", "git -C", "checkout --detach", "builder/", "--restore-url", "--source-commit"):
                 self.assertNotIn(absent, mine)
-        for text in ("Ubuntu 26.04 ARM64 r1", "serial 20261212", "SHA-256 <code>7fd0f52ad740e2ab", "llama.cpp b13499-r1", "@sha256:", "No verified download"):
+        for text in ("Ubuntu 26.04 ARM64 r1", "serial 20261212", "SHA-256 <code>7fd0f52ad740e2ab", "llama.cpp b13499-r1", "@sha256:", "This VM is not offered as a download"):
             self.assertIn(text, section(page, BASE))
         for text in ("Debian 13 ARM64 r1", "build 20261217-2695", "SHA-512 <code>659b0c994ed75fc7", "llama.cpp b13499-r2", "No verified download"):
             self.assertIn(text, section(page, DEB))
 
     def test_incomplete_release(self):
-        for tag in (BASE, DEB):
+        for tag in (DEB,):
             with self.subTest(tag):
                 assets = self.build(tag)
                 zip_file, manifest = assets / f"{tag}-utm.zip", assets / f"{tag}.manifest.json"
@@ -328,7 +328,7 @@ class Releases(Copy):
                 self.unbuild()
 
     def test_stale_or_mismatched_release(self):
-        for tag in (BASE, DEB):
+        for tag in (DEB,):
             good = json.loads((self.build(tag) / f"{tag}.manifest.json").read_text())
             self.unbuild()
             digest = c.SYSTEMS[tag.split("-")[0]]["digest"]
@@ -356,7 +356,7 @@ class Releases(Copy):
                     self.unbuild()
 
     def test_recipe_changed_after_the_build(self):
-        for tag in (BASE, DEB):
+        for tag in (DEB,):
             with self.subTest(tag):
                 self.build(tag)
                 self.edit(INPUTS[tag], "package_upgrade: false", "package_upgrade: true")
@@ -367,7 +367,7 @@ class Releases(Copy):
                 self.unbuild()
 
     def test_a_source_record_changed_after_the_build(self):
-        for tag, digest in ((BASE, "sha256"), (DEB, "sha512")):
+        for tag, digest in ((DEB, "sha512"),):
             with self.subTest(tag):
                 self.build(tag)
                 first = re.search(rf'{digest} = "(.)', (self.root / SOURCES[tag.split("-")[0]]).read_text())[1]
@@ -385,10 +385,10 @@ class Releases(Copy):
         self.commit()
         self.assertEqual(self.repo.bases(), before)
         page, problems = self.site()
-        self.assertEqual((problems, f'href="{archive(BASE)}"' in page), ([], True))
+        self.assertEqual((problems, f'href="{archive(DEB)}"' in page), ([], True))
 
     def test_another_revision_gets_no_download_and_no_other_archive_stands_in(self):
-        for tag, system, release in ((BASE, "ubuntu", "26.04"), (DEB, "debian", "13")):
+        for tag, system, release in ((DEB, "debian", "13"),):
             with self.subTest(tag):
                 self.build(tag)
                 shutil.copytree(self.root / f"base-image/{system}/{release}/r1", self.root / f"base-image/{system}/{release}/r2")
@@ -404,15 +404,54 @@ class Releases(Copy):
                 self.unbuild()
                 self.git("reset", "-q", "--hard", "HEAD~1")
 
+    def test_an_ubuntu_release_that_matches_is_never_looked_up_and_never_offered(self):
+        # A release of Ubuntu that is complete and the same as the recipe, as the one Debian would be offered with.
+        assets = self.build(BASE)
+        self.assertEqual(self.repo.release(self.base(BASE), c.local(BASE, assets))[1], None)           # it does match
+        asked = []
+        files, problems = self.repo.site(lambda tag: asked.append(tag) or c.local(tag, self.tmp / "assets" / tag))
+        self.assertEqual((asked, problems, self.offered(files)), ([DEB], [], []))
+        ubuntu = section(files["index.html"], BASE)
+        for absent in ("utm://", DOWNLOADS, "Open in UTM", "-utm.zip", "manifest.json", "No verified download"):
+            self.assertNotIn(absent, ubuntu)
+        for text in ("This VM is not offered as a download", f"<pre>utm-cli build --base {BASE} ", f"--base {c.OUTPUT}/{BASE}/{BASE}.utm</code>"):
+            self.assertIn(text, ubuntu)
+        for path in (RECIPE, RECIPE2, SD):
+            offers = {o["id"]: (o["download"], o["downloadable"]) for o in page_data(files[f"{path}/index.html"])["bases"]}
+            self.assertEqual((offers, "utm://" in files[f"{path}/index.html"], DOWNLOADS in files[f"{path}/parameters.json"]), ({BASE: (None, False), DEB: (None, True)}, False, False))
+        # A record of a run on that very archive does not bring it back, and a stale release of Ubuntu is no problem to report.
+        self.record(BASE, RECIPE2, **PUBLISHED)
+        self.commit()
+        self.assertEqual(self.offered(self.files()[0]), [])
+        self.unbuild()
+        self.build(BASE, sha256="0" * 64)
+        files, problems = self.files()
+        self.assertEqual((problems, self.offered(files)), ([], []))
+        if shutil.which("node"):
+            page = self.tmp / "page.html"
+            page.write_text(files[f"{RECIPE2}/index.html"])
+            r = subprocess.run(["node", str(HERE / "test_generator.mjs"), str(page), f"#base={BASE}", json.dumps([["own", False]])], capture_output=True, text=True)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            for state in json.loads(r.stdout)["states"]:
+                self.assertEqual((state["base"], state["downloads"]), (BASE, None))
+                self.assertIn(f"--base {c.OUTPUT}/{BASE}/{BASE}.utm", state["command"])
+                self.assertIn(f"{BASE} is not offered as a download", state["nodownload"])
+        # With both releases in place the site offers Debian's and nothing else.
+        self.unbuild()
+        self.build(BASE)
+        self.build(DEB)
+        files, problems = self.files()
+        self.assertEqual((problems, files["index.html"].count("utm://downloadVM"), "utm://" in section(files["index.html"], BASE), DOWNLOADS in section(files["index.html"], BASE)), ([], 1, False, False))
+
     def test_a_macos_base_is_never_looked_up_and_never_offered(self):
         asked = []
         files, problems = self.repo.site(lambda tag: asked.append(tag))
-        self.assertEqual((asked, problems), ([BASE, DEB], []))
+        self.assertEqual((asked, problems), ([DEB], []))
         self.build(BASE)
         self.build(DEB)
         files, problems = self.files()
         macos = section(files["index.html"], MAC)
-        self.assertEqual((problems, files["index.html"].count("utm://downloadVM")), ([], 2))
+        self.assertEqual((problems, files["index.html"].count("utm://downloadVM")), ([], 1))
         for absent in ("utm://", DOWNLOADS, ".ipsw", "updates.cdn-apple.com", "Open in UTM", "utm-cli/tree", "b13499"):
             self.assertNotIn(absent, macos)
         for text in ("macOS 27 ARM64 r1", "27.3, build <code>26C62</code>", "4a7db30fe135832b8955753c21722894324640f6cf772a5cb7522cda31d9cb87", "docs/build-macos.md",
@@ -431,8 +470,8 @@ class Releases(Copy):
                          {"a.zip": {"url": "https://example.com/a.zip", "size": 3, "sha256": "a" * 64}, "old": {"url": "https://example.com/a.zip", "size": 3, "sha256": ""}})
         # An asset whose digest the host does not report cannot equal the manifest's: no download.
         assets = self.build()
-        reported = {p.name: {"url": archive(BASE), "size": 7, "sha256": "", "path": p} for p in assets.iterdir()}
-        self.assertIn("archive SHA-256", self.repo.release(self.base(BASE), reported)[1])
+        reported = {p.name: {"url": archive(DEB), "size": 7, "sha256": "", "path": p} for p in assets.iterdir()}
+        self.assertIn("archive SHA-256", self.repo.release(self.base(DEB), reported)[1])
 
     def test_a_release_prepared_from_local_files_must_match(self):
         command = [sys.executable, str(self.root / "catalog/catalog.py"), "site", str(self.tmp / "site"), "--assets"]
@@ -584,8 +623,8 @@ class ReadyToUse(Copy):
 
     def test_interface_declarations(self):
         example = self.root / RECIPE2 / ".env.example"
-        self.assertEqual([(i["name"], i["scheme"], i["port_variable"], i["path"], i["default_port"]) for i in c.interfaces(c.env_example(example.read_text(), "x"), "x")],
-                         [("API", "http", "LLAMA_PORT", "/v1", 8080), ("WEB_UI", "http", "LLAMA_PORT", "/", 8080)])
+        self.assertEqual([(i["name"], i["scheme"], i["port_variable"], i["path"], i["default_port"], i.get("check")) for i in c.interfaces(c.env_example(example.read_text(), "x"), "x")],
+                         [("API", "http", "LLAMA_PORT", "/v1", 8080, "/models"), ("WEB_UI", "http", "LLAMA_PORT", "/", 8080, None)])
         ok = {"P": "8080", "Q": "9000"}
         self.assertEqual([(i["scheme"], i["path"]) for i in c.interfaces({**ok, "UTM_VAR_A": "{P}/a", "UTM_VAR_B": "wss://{P}/b", "UTM_VAR_C": "tcp://{Q}", "UTM_VAR_D": "https://{Q}"}, "x")],
                          [("http", "/a"), ("wss", "/b"), ("tcp", ""), ("https", "")])
@@ -598,7 +637,43 @@ class ReadyToUse(Copy):
         # A comment is never read as a declaration, and metadata is not a setting.
         text = example.read_text()
         self.assertNotIn("UTM_VAR_API", c.settings(c.env_example(text, "x")))
-        self.assertEqual(c.interfaces(c.env_example(text.replace("UTM_VAR_", "# UTM_VAR_"), "x"), "x"), [])
+        self.assertEqual(c.interfaces(c.env_example(text.replace("UTM_VAR_", "# UTM_VAR_").replace("UTM_CHECK_", "# UTM_CHECK_"), "x"), "x"), [])
+
+    def test_a_check_is_one_path_under_an_http_interface_and_never_a_setting(self):
+        ok = {"P": "8080", "UTM_VAR_API": "{P}/v1", "UTM_VAR_UI": "https://{P}/", "UTM_VAR_EVENTS": "ws://{P}/events", "UTM_VAR_RAW": "tcp://{P}"}
+        checks = lambda **more: {i["name"]: i.get("check") for i in c.interfaces({**ok, **more}, "x")}
+        self.assertEqual(checks(), {"API": None, "UI": None, "EVENTS": None, "RAW": None})                # optional: without one nothing is exported
+        self.assertNotIn("check", c.interfaces(ok, "x")[0])
+        self.assertEqual(checks(UTM_CHECK_API="/models", UTM_CHECK_UI="/index.html?x=1"), {"API": "/models", "UI": "/index.html?x=1", "EVENTS": None, "RAW": None})
+        self.assertEqual(checks(**{"UTM_CHECK_API": "/models"}), {**checks(), "API": "/models"})
+        # The order of the file does not matter: a check may stand before its interface.
+        self.assertEqual({i["name"]: i.get("check") for i in c.interfaces({"UTM_CHECK_API": "/models", **ok}, "x")}["API"], "/models")
+        for key, value, message in (("UTM_CHECK_OTHER", "/x", "does not declare with UTM_VAR_OTHER"), ("UTM_CHECK_EVENTS", "/x", "the interface EVENTS is ws"), ("UTM_CHECK_RAW", "/x", "the interface RAW is tcp"),
+                                    ("UTM_CHECK_API", "", "is empty"), ("UTM_CHECK_API", "models", "not a path under"), ("UTM_CHECK_API", "http://127.0.0.1:9/models", "not a path under"),
+                                    ("UTM_CHECK_API", "https://example.org/", "not a path under"), ("UTM_CHECK_API", "//example.org/models", "not a path under"), ("UTM_CHECK_API", "/@example.org", "not a path under"),
+                                    ("UTM_CHECK_API", "/../admin", "not a path under"), ("UTM_CHECK_API", "/a b", "not a path under"), ("UTM_CHECK_API", "/x#y", "not a path under"), ("UTM_CHECK_", "/x", "does not declare")):
+            self.fails(message, c.interfaces, {**ok, key: value}, "x")
+        self.fails("each key once", c.env_example, "P=1\nUTM_VAR_API={P}/v1\nUTM_CHECK_API=/models\nUTM_CHECK_API=/health\n", "x")
+        # Metadata: no setting of the page or the export, no variable a Compose file or a start task must read, and nothing in a command.
+        self.assertEqual(c.settings({**ok, "UTM_CHECK_API": "/models"}), {"P": "8080"})
+        files, problems = self.files()
+        self.assertEqual(problems, [])
+        for path, name in ((RECIPE2, "llama.cpp"), (LLAMA2, "llama.cpp"), (MLX2, "mlx-lm"), (SD, "stable-diffusion")):
+            page, p = files[f"{path}/index.html"], json.loads(files[f"{path}/parameters.json"])
+            api = next(i for i in p["application"]["interfaces"] if i["name"] == "API")
+            self.assertEqual((api["path"], api["check"], [i.get("check") for i in p["application"]["interfaces"] if i["name"] != "API"]), ("/v1", "/models", [None] * (len(p["application"]["interfaces"]) - 1)))
+            self.assertEqual(([s for s in p["application"]["settings"] if s["name"].startswith("UTM_")], 'data-key="UTM_' in page, p["launch"]["start"], p["cli"]["minimum_version"]),
+                             ([], False, ["utm-cli", "start", "<name>"], c.CLI_VERSION))
+            self.assertNotIn("--check", json.dumps(p["launch"]) + c.GENERATOR)
+            self.assertIn(f"From utm-cli {c.CHECK_CLI_VERSION} on, <code>start</code> also asks <code>/v1/models</code>", page)
+            self.assertEqual(page_data(page)["interfaces"], p["application"]["interfaces"])
+        # An application without a declared check says nothing of one: ComfyUI's page and PyTorch, which has no interface.
+        for path in (COMFY, TORCH, RECIPE):
+            self.assertNotIn("also asks", files[f"{path}/index.html"])
+            self.assertNotIn('"check"', files[f"{path}/parameters.json"])
+        # A recipe whose check is not a path of its own interface is refused as a whole.
+        self.edit(f"{SD}/.env.example", "UTM_CHECK_API=/models", "UTM_CHECK_API=http://127.0.0.1:8080/v1/models")
+        self.fails("not a path under the interface's own address", self.repo.check)
 
 
 class Environments(Copy):
@@ -683,6 +758,13 @@ class Environments(Copy):
         self.assertEqual(parameters["launch"]["create"], ["utm-cli", "create", "<name>", "--catalog-commit", commit, "--base", MAC, "--app", "pytorch/2.16.0-r1"])
         self.assertEqual(parameters["launch"]["build"][:4], ["utm-cli", "build", "--base", MAC])
         self.assertIn("This revision has no settings.", page)
+        # The environment needs the utm-cli that reports a finished start task as a start: the page, the export and the guide say so.
+        # The builder's own minimum, on the same page, stays what it is.
+        self.assertEqual((parameters["cli"], c.ENVIRONMENT_CLI_VERSION), ({"minimum_version": "0.6.0", "install": c.CLI_INSTALL}, "0.6.0"))
+        self.assertIn(f'<p>Needs utm-cli 0.6.0 or later: <a href="{c.CLI_INSTALL}">install utm-cli</a>.', page)
+        self.assertIn(f"The build needs utm-cli {c.CLI_VERSION} or later", page)
+        self.assertIn("0.6.0", (self.root / "apps/macos/pytorch/README.md").read_text())
+        self.assertEqual({json.loads(files[f"{path}/parameters.json"])["cli"]["minimum_version"] for path in (RECIPE, RECIPE2, SD, LLAMA, LLAMA2, MLX, MLX2, COMFY)}, {c.CLI_VERSION})
         self.assertNotIn('<input id="s-', page)
         self.assertNotIn("utm://", page)                                                              # a macOS base is never a download
         self.assertIn("<td>pytorch</td><td>macOS</td><td>2.16.0-r1</td>", files["index.html"])
@@ -1095,12 +1177,13 @@ class ApplicationPages(Copy):
             self.assertEqual([(f["name"], f["sha256"], f["url"]) for f in app["files"]],
                              [(f.name, c.sha256(f), f"{c.RAW}/{commit}/{path}/{f.name}") for f in sorted(folder.iterdir())])
             example = c.env_example((folder / ".env.example").read_text(), path)
-            self.assertEqual([(s["name"], s["default"]) for s in app["settings"]], [(k, v) for k, v in example.items() if not k.startswith("UTM_VAR_")])
+            self.assertEqual([(s["name"], s["default"]) for s in app["settings"]], [(k, v) for k, v in example.items() if not k.startswith(("UTM_VAR_", "UTM_CHECK_"))])
             self.assertEqual(app["interfaces"], c.interfaces(example, path))
             self.assertEqual((p["reference_base"]["id"], p["reference_base"]["os"], p["cli"]), (base, base.split("-")[0], {"minimum_version": c.CLI_VERSION, "install": c.CLI_INSTALL}))
             self.assertEqual(p["launch"]["create"], ["utm-cli", "create", "<name>", "--catalog-commit", commit, "--base", base, "--app", app["id"]])
             self.assertEqual(p["launch"]["build"], ["utm-cli", "build", "--base", base, "--catalog-commit", commit, "--output", "<folder>"])
             self.assertNotIn("UTM_VAR", json.dumps(app["settings"]))
+            self.assertNotIn("UTM_CHECK", json.dumps(app["settings"]) + json.dumps(p["launch"]))
             self.assertTrue(app["components"])
             # One reference base and no table of combinations: no other base is named anywhere in the export.
             self.assertEqual(sorted(p), ["application", "catalog", "cli", "launch", "reference_base", "schema"])
@@ -1159,89 +1242,89 @@ class ApplicationPages(Copy):
     def test_the_evidence_shown_is_that_of_what_the_command_uses(self):
         def page(**named):
             (self.root / c.TESTED).write_text("# fixture\n")
-            self.record(BASE, RECIPE2, **named)
+            self.record(DEB, RECIPE2, **named)
             commit = self.commit()
             files, _ = self.files()
             download, own = self.run_page(files, RECIPE2, [["own", True]])["states"]
             return commit, download, own
-        self.build(BASE)
+        self.build(DEB)
         # A run on the inputs alone, next to a published build of them. The download is not called tested and says
         # what the record is of; the reader's own build from the same inputs is, with the results of that run.
         commit, download, own = page()
-        results = {"href": f"{c.REPOSITORY}/blob/{commit}/{RESULTS[BASE]}", "text": f"Test results for {BASE}"}
-        self.assertTrue(download["evidence"].startswith(f"Warning: not tested. No published test ran exactly these recipe files on {BASE}, on the published build offered here."))
+        results = {"href": f"{c.REPOSITORY}/blob/{commit}/{RESULTS[DEB]}", "text": f"Test results for {DEB}"}
+        self.assertTrue(download["evidence"].startswith(f"Warning: not tested. No published test ran exactly these recipe files on {DEB}, on the published build offered here."))
         self.assertIn("A test on a base built from the same inputs is recorded; it is of another build than this download.", download["evidence"])
-        self.assertIn(f"--base {BASE} \\\n", download["command"])
-        self.assertEqual((own["evidence"], own["results"]), (f"Tested: exactly these recipe files ran on {BASE} made from the inputs this catalog pins.", results))
-        self.assertIn(f"--base {c.OUTPUT}/{BASE}/{BASE}.utm", own["command"])
+        self.assertIn(f"--base {DEB} \\\n", download["command"])
+        self.assertEqual((own["evidence"], own["results"]), (f"Tested: exactly these recipe files ran on {DEB} made from the inputs this catalog pins.", results))
+        self.assertIn(f"--base {c.OUTPUT}/{DEB}/{DEB}.utm", own["command"])
         self.assertNotEqual(download["results"], results)
         # A run of exactly the published build: the download is tested, and so is a build from the same inputs.
         commit, download, own = page(**PUBLISHED)
-        results = {"href": f"{c.REPOSITORY}/blob/{commit}/{RESULTS[BASE]}", "text": f"Test results for {BASE}"}
-        self.assertEqual((download["evidence"], download["results"]), (f"Tested: exactly these recipe files ran on {BASE}, on the published build offered here.", results))
-        self.assertEqual((own["evidence"], own["results"]), (f"Tested: exactly these recipe files ran on {BASE} made from the inputs this catalog pins.", results))
+        results = {"href": f"{c.REPOSITORY}/blob/{commit}/{RESULTS[DEB]}", "text": f"Test results for {DEB}"}
+        self.assertEqual((download["evidence"], download["results"]), (f"Tested: exactly these recipe files ran on {DEB}, on the published build offered here.", results))
+        self.assertEqual((own["evidence"], own["results"]), (f"Tested: exactly these recipe files ran on {DEB} made from the inputs this catalog pins.", results))
 
     @unittest.skipUnless(shutil.which("node"), "the page's script is run with node")
     def test_the_selected_base_moves_the_command_the_evidence_and_the_downloads_together(self):
         (self.root / c.TESTED).write_text("# fixture\n")
-        self.record(BASE, RECIPE2, **PUBLISHED)
+        self.record(DEB, RECIPE2, **PUBLISHED)
         commit = self.commit()
-        self.build(BASE)
+        self.build(DEB)
         files, problems = self.files()
         parameters = files[f"{RECIPE2}/parameters.json"]
-        self.assertEqual((problems, json.loads(parameters)["reference_base"]["id"]), ([], BASE))
-        local = {tag: f"{c.OUTPUT}/{tag}/{tag}.utm" for tag in (BASE, DEB, MAC)}
-        seen = self.run_page(files, RECIPE2, [["base", DEB], ["set", "CONTEXT_SIZE", "8192"], ["name", "two"], ["own", True], ["output", "~/my bases/"], ["base", BASE], ["own", False],
+        self.assertEqual((problems, json.loads(parameters)["reference_base"]["id"]), ([], DEB))
+        local = {tag: f"{c.OUTPUT}/{tag}/{tag}.utm" for tag in (DEB, BASE, MAC)}
+        seen = self.run_page(files, RECIPE2, [["base", BASE], ["set", "CONTEXT_SIZE", "8192"], ["name", "two"], ["own", True], ["output", "~/my bases/"], ["base", DEB], ["own", False],
                                               ["revision", "../b13499-r1/"]])
         first, debian, edited, named, own, moved, mine, published, left = seen["states"]
         # The default: the tested base, taken from its verified release.
-        self.assertEqual((first["base"], first["address"], first["rejected"]), (BASE, None, ""))
-        self.assertIn(f"--base {BASE} \\\n  --app llama.cpp/b13499-r2", first["command"])
-        self.assertTrue(first["evidence"].startswith(f"Tested: exactly these recipe files ran on {BASE}"))
-        self.assertEqual(first["results"], {"href": f"{c.REPOSITORY}/blob/{commit}/{RESULTS[BASE]}", "text": f"Test results for {BASE}"})
+        self.assertEqual((first["base"], first["address"], first["rejected"]), (DEB, None, ""))
+        self.assertIn(f"--base {DEB} \\\n  --app llama.cpp/b13499-r2", first["command"])
+        self.assertTrue(first["evidence"].startswith(f"Tested: exactly these recipe files ran on {DEB}"))
+        self.assertEqual(first["results"], {"href": f"{c.REPOSITORY}/blob/{commit}/{RESULTS[DEB]}", "text": f"Test results for {DEB}"})
         self.assertEqual((first["downloads"]["open"], first["downloads"]["zip"], first["downloads"]["manifest"]["href"], first["downloads"]["digest"], first["nodownload"]),
-                         ({"href": "utm://downloadVM?url=" + urllib.parse.quote(archive(BASE), safe=""), "text": "Open in UTM"}, {"href": archive(BASE), "text": f"{BASE}-utm.zip"},
-                          archive(BASE).replace("-utm.zip", ".manifest.json"), hashlib.sha256(b"archive").hexdigest(), ""))
-        self.assertEqual(first["build"], f"utm-cli build --base {BASE} \\\n  --catalog-commit {commit} \\\n  --output {c.OUTPUT}/{BASE}")
-        # Debian selected: one change moves all three. Untested is a warning, and there is no download to show.
-        self.assertEqual((debian["base"], debian["address"], debian["downloads"], debian["rejected"]), (DEB, f"#base={DEB}", None, ""))
-        self.assertIn(f"--base {local[DEB]} \\\n  --app llama.cpp/b13499-r2", debian["command"])
-        self.assertTrue(debian["evidence"].startswith(f"Warning: not tested. No published test ran exactly these recipe files on {DEB}"))
+                         ({"href": "utm://downloadVM?url=" + urllib.parse.quote(archive(DEB), safe=""), "text": "Open in UTM"}, {"href": archive(DEB), "text": f"{DEB}-utm.zip"},
+                          archive(DEB).replace("-utm.zip", ".manifest.json"), hashlib.sha256(b"archive").hexdigest(), ""))
+        self.assertEqual(first["build"], f"utm-cli build --base {DEB} \\\n  --catalog-commit {commit} \\\n  --output {c.OUTPUT}/{DEB}")
+        # Ubuntu selected: one change moves all three. Untested is a warning, and Ubuntu is never a download.
+        self.assertEqual((debian["base"], debian["address"], debian["downloads"], debian["rejected"]), (BASE, f"#base={BASE}", None, ""))
+        self.assertIn(f"--base {local[BASE]} \\\n  --app llama.cpp/b13499-r2", debian["command"])
+        self.assertTrue(debian["evidence"].startswith(f"Warning: not tested. No published test ran exactly these recipe files on {BASE}"))
         self.assertEqual((debian["results"], debian["buildguide"]["href"]), (None, f"{c.REPOSITORY}/blob/{commit}/docs/build.md"))
-        self.assertIn(f"No verified download of {DEB} is published", debian["nodownload"])
-        self.assertEqual(debian["build"], f"utm-cli build --base {DEB} \\\n  --catalog-commit {commit} \\\n  --output {c.OUTPUT}/{DEB}")
+        self.assertIn(f"{BASE} is not offered as a download", debian["nodownload"])
+        self.assertEqual(debian["build"], f"utm-cli build --base {BASE} \\\n  --catalog-commit {commit} \\\n  --output {c.OUTPUT}/{BASE}")
         for state in (debian, edited, named, own, moved):
-            self.assertNotIn(BASE, state["command"] + state["build"] + state["evidence"] + json.dumps(state["downloads"]))
+            self.assertNotIn(DEB, state["command"] + state["build"] + state["evidence"] + json.dumps(state["downloads"]))
         # The choice stays while everything else on the page changes.
-        self.assertEqual([s["base"] for s in (edited, named, own, moved)], [DEB] * 4)
+        self.assertEqual([s["base"] for s in (edited, named, own, moved)], [BASE] * 4)
         self.assertIn("--env CONTEXT_SIZE=8192", edited["command"])
         self.assertTrue(named["command"].startswith("utm-cli create two "))
         self.assertEqual(own["command"], named["command"])                                            # without a download the build is used anyway
-        self.assertIn(f"--base ~/'my bases/{DEB}/{DEB}.utm' ", moved["command"])
-        self.assertTrue(moved["build"].endswith(f"--output ~/'my bases/{DEB}'"))
-        # Back to Ubuntu, with a build of one's own instead of the download, and back to the download.
-        self.assertEqual((mine["base"], mine["address"], mine["downloads"] is not None), (BASE, f"#base={BASE}", True))
-        self.assertIn(f"--base ~/'my bases/{BASE}/{BASE}.utm' ", mine["command"])
-        self.assertIn(f"--base {BASE} ", published["command"])
-        self.assertEqual((mine["evidence"], published["evidence"]), (f"Tested: exactly these recipe files ran on {BASE} made from the inputs this catalog pins.", first["evidence"]))
+        self.assertIn(f"--base ~/'my bases/{BASE}/{BASE}.utm' ", moved["command"])
+        self.assertTrue(moved["build"].endswith(f"--output ~/'my bases/{BASE}'"))
+        # Back to Debian, with a build of one's own instead of the download, and back to the download.
+        self.assertEqual((mine["base"], mine["address"], mine["downloads"] is not None), (DEB, f"#base={DEB}", True))
+        self.assertIn(f"--base ~/'my bases/{DEB}/{DEB}.utm' ", mine["command"])
+        self.assertIn(f"--base {DEB} ", published["command"])
+        self.assertEqual((mine["evidence"], published["evidence"]), (f"Tested: exactly these recipe files ran on {DEB} made from the inputs this catalog pins.", first["evidence"]))
         # Another revision: the chosen base goes along, the page's own default does not.
-        self.assertEqual((left["went"], self.run_page(files, RECIPE2, [["revision", "../b13499-r1/"]])["states"][1]["went"]), (f"../b13499-r1/#base={BASE}", "../b13499-r1/"))
+        self.assertEqual((left["went"], self.run_page(files, RECIPE2, [["revision", "../b13499-r1/"]])["states"][1]["went"]), (f"../b13499-r1/#base={DEB}", "../b13499-r1/"))
         self.assertEqual((seen["clipboard"], seen["build"], seen["built"]), (left["command"], left["build"], "Copied."))
         # Arriving with a choice: it is taken as it is, on a page whose default is another base.
-        arrived = self.run_page(files, RECIPE, fragment=f"#base={DEB}")["states"][0]
-        self.assertEqual((arrived["base"], arrived["downloads"], arrived["rejected"]), (DEB, None, ""))
-        self.assertIn(f"--base {local[DEB]} \\\n  --app llama.cpp/b13499-r1", arrived["command"])
+        arrived = self.run_page(files, RECIPE, fragment=f"#base={BASE}")["states"][0]
+        self.assertEqual((arrived["base"], arrived["downloads"], arrived["rejected"]), (BASE, None, ""))
+        self.assertIn(f"--base {local[BASE]} \\\n  --app llama.cpp/b13499-r1", arrived["command"])
         # A choice that cannot run the application is refused with the reason. Nothing stands in for it.
         for fragment, shown in ((f"#base={MAC}", MAC), ("#base=ubuntu-24.04-arm64-r1", "ubuntu-24.04-arm64-r1"), ("#base=%3Cb%3E", "<b>")):
-            refused = self.run_page(files, RECIPE2, [["base", DEB]], fragment)
+            refused = self.run_page(files, RECIPE2, [["base", BASE]], fragment)
             state = refused["states"][0]
             self.assertTrue(state["rejected"].startswith(f"{shown} is not a base that runs this application: it needs Docker Compose on an ARM64 Linux base."))
             self.assertIn(f"Choose one of: {BASE}, {DEB}.", state["rejected"])
             self.assertEqual((state["command"], state["build"], state["evidence"], state["downloads"], state["results"], state["nodownload"]), ("", "", "", None, None, ""))
-            self.assertEqual((refused["states"][1]["rejected"], refused["states"][1]["base"], refused["clipboard"] == refused["states"][1]["command"]), ("", DEB, True))
+            self.assertEqual((refused["states"][1]["rejected"], refused["states"][1]["base"], refused["clipboard"] == refused["states"][1]["command"]), ("", BASE, True))
             self.assertEqual(state["base"], "")                                                         # the empty option, so that any choice is a change
         # On a page with one base the refusal is undone by choosing that base: it was not the selected option.
-        alone = self.run_page(files, MLX2, [["base", MAC]], f"#base={BASE}")["states"]
+        alone = self.run_page(files, MLX2, [["base", MAC]], f"#base={DEB}")["states"]
         self.assertEqual((alone[0]["base"], alone[0]["command"], alone[0]["rejected"] != ""), ("", "", True))
         self.assertEqual((alone[1]["base"], alone[1]["rejected"], alone[1]["address"]), (MAC, "", f"#base={MAC}"))
         self.assertIn(f"--app mlx-lm/0.32.2-r2", alone[1]["command"])
@@ -1250,15 +1333,15 @@ class ApplicationPages(Copy):
         # Nothing a reader selects reaches the export: it is a file of the site, written once.
         self.assertEqual((self.files()[0][f"{RECIPE2}/parameters.json"], "parameters.json" in c.GENERATOR), (parameters, False))
         # A stale release: the same page offers no download for that base and the command uses a build.
-        self.edit(CLOUD_INIT, "package_upgrade: false", "package_upgrade: true")
+        self.edit(DEB_CLOUD_INIT, "package_upgrade: false", "package_upgrade: true")
         self.commit()
         files, problems = self.files()
         stale = self.run_page(files, RECIPE2)["states"][0]
-        self.assertEqual((len(problems), stale["base"], stale["downloads"], self.offered(files)), (1, BASE, None, []))
-        self.assertIn(f"--base {local[BASE]} ", stale["command"])
+        self.assertEqual((len(problems), stale["base"], stale["downloads"], self.offered(files)), (1, DEB, None, []))
+        self.assertIn(f"--base {local[DEB]} ", stale["command"])
         self.assertTrue(stale["evidence"].startswith("Warning: not tested."))                             # the record names the earlier input
         self.assertIn("earlier build under the same name", stale["evidence"])
-        self.assertEqual(stale["results"]["text"], f"Earlier results for {BASE}")
+        self.assertEqual(stale["results"]["text"], f"Earlier results for {DEB}")
         # macOS: local instructions only.
         mac = self.run_page(files, MLX2, [["set", "PORT", "8081"]])
         self.assertIn(f"--base {local[MAC]} \\\n  --app mlx-lm/0.32.2-r2 \\\n  --env PORT=8081", mac["clipboard"])
@@ -1400,16 +1483,16 @@ class TestedCombinations(Copy):
     def test_input_only_evidence_does_not_qualify_a_published_build_as_tested(self):
         def shown(**named):
             (self.root / c.TESTED).write_text("# fixture\n")
-            self.record(BASE, RECIPE2, **named)
+            self.record(DEB, RECIPE2, **named)
             self.commit()
             files, problems = self.files()
             self.assertEqual(problems, [])
-            offer = next(o for o in page_data(files[f"{RECIPE2}/index.html"])["bases"] if o["id"] == BASE)
-            return (*self.labels(files, RECIPE2, BASE), json.loads(files[f"{RECIPE2}/parameters.json"])["reference_base"]["tested_with_this_application"],
-                    bool(offer["download"]), (offer["results"] or "").endswith("/" + RESULTS[BASE]), "Results</a>" in section(files["index.html"], BASE))
+            offer = next(o for o in page_data(files[f"{RECIPE2}/index.html"])["bases"] if o["id"] == DEB)
+            return (*self.labels(files, RECIPE2, DEB), json.loads(files[f"{RECIPE2}/parameters.json"])["reference_base"]["tested_with_this_application"],
+                    bool(offer["download"]), (offer["results"] or "").endswith("/" + RESULTS[DEB]), "Results</a>" in section(files["index.html"], DEB))
         # No download is published: the base is built from the inputs, and a run on them counts.
         self.assertEqual(shown(), (True, True, True, False, True, True))
-        self.build(BASE)
+        self.build(DEB)
         # The same record next to a published build: the download is offered and is not called tested, on the
         # application's page, on the first page and in the export. The earlier results stay linked as such.
         self.assertEqual(shown()[:4], (False, False, False, True))
