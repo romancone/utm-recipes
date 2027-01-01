@@ -38,6 +38,8 @@ utm-cli create sd --base debian-13-arm64-r1 --app stable-diffusion/5.3.1-r1
 utm-cli start sd --check API=/models
 ```
 
+The command that the catalog page writes ends with a plain `utm-cli start`, without the check. It starts the same server and reports the API as reached and not verified; run `utm-cli start <name> --check API=/models` after it, with the VM's name from the page: the VM keeps running, the API is checked, and `restart` and `status` keep the check.
+
 Use `ubuntu-26.04-arm64-r1` for an Ubuntu VM. The first start takes one and a half to four minutes, depending on the connection: Docker pulls the image, LocalAI installs its backend and downloads the model (2.1 GB), all inside the VM. `start` then prints the address of the API on the Mac's loopback, for example `http://127.0.0.1:8080/v1`. It stays until `utm-cli stop sd`. Later starts download nothing.
 
 `--check API=/models` lets `start`, `restart` and `status` ask the API for its list of models; without it they report the API as reached and not verified, because LocalAI answers 404 at `/v1` itself. The check shows that the API is up. It does not show that the model file is there: LocalAI lists the model from its description alone. If the download failed, for example because the model's host refused it, the first request answers with an error; `utm-cli restart sd` makes LocalAI try again, and this line in the log says that the file arrived and matched its digest:
@@ -71,7 +73,7 @@ The same seed, prompt and size give the same image, byte for byte, on both syste
 
 The default is Stable Diffusion 1.5, pruned, half precision: `v1-5-pruned-emaonly-fp16.safetensors`, 2.1 GB, from [Comfy-Org/stable-diffusion-v1-5-archive](https://huggingface.co/Comfy-Org/stable-diffusion-v1-5-archive) at one fixed commit, public, no login. Its license is the [CreativeML Open RAIL-M](https://huggingface.co/spaces/CompVis/stable-diffusion-license) license, which restricts some uses of the model and of its images; read it before you publish or sell what you make. The recipe holds the address and not the file: LocalAI downloads it into a Docker volume of the VM on first start and reads it from there afterwards.
 
-**Another model.** Three settings describe the model and are changed together: `MODEL_URL`, the HTTPS address of a checkpoint; `MODEL_FILE`, its file name; `MODEL_SHA256`, its SHA-256, or empty for no comparison. LocalAI keeps a download only if it matches the digest. A file of that name that the VM already has is not downloaded again, so a new address under an old name changes nothing. Only `.safetensors` files were tested. The request still names the model `stable-diffusion`.
+**Another model.** Three settings describe the model and are changed together: `MODEL_URL`, the HTTPS address of a checkpoint; `MODEL_FILE`, its file name; `MODEL_SHA256`, its SHA-256, or empty for no comparison. LocalAI keeps a download only if it matches the digest. A file of that name that the VM already has is compared with `MODEL_SHA256` first. If it matches, or the setting is empty, nothing is downloaded, so a new address alone changes nothing. If it differs, LocalAI downloads from `MODEL_URL` and replaces the file once the download matches; a download that does not match leaves the old file in place. The replacement of a file by one with another digest is LocalAI's documented behaviour in its source and was not run here. Only `.safetensors` files were tested. The request still names the model `stable-diffusion`.
 
 ```sh
 utm-cli create sd --base debian-13-arm64-r1 --app stable-diffusion/5.3.1-r1 \
@@ -80,7 +82,7 @@ utm-cli create sd --base debian-13-arm64-r1 --app stable-diffusion/5.3.1-r1 \
   --env MODEL_SHA256=6ce0161689b3853acaa03779ec93eafe75a02f4ced659bee03f50797806fa2fa
 ```
 
-**A model that needs a login.** Download the file yourself inside the VM with your credential, copy it into the models volume with `docker compose -p stable-diffusion cp <file> localai:/models/`, name it in `MODEL_FILE` and set `MODEL_SHA256` to its digest or to nothing; a file that is already there is not downloaded. Never put a credential into a setting, a command or the catalog page. This path was not tested.
+**A model that needs a login.** Download the file yourself inside the VM with your credential, copy it into the models volume with `docker compose -p stable-diffusion cp <file> localai:/models/`, name it in `MODEL_FILE` and set `MODEL_SHA256` to its digest or to nothing; a file that is there and has that digest, or any file when the setting is empty, is not downloaded. Never put a credential into a setting, a command or the catalog page. This path was not tested.
 
 ## Settings
 
