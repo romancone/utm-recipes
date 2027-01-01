@@ -23,11 +23,11 @@ Measured on an Apple M4 with 16 GB, Stable Diffusion 1.5 at 512×512, 20 steps, 
 
 | | Debian 13 r1 | Ubuntu 26.04 r1 |
 | --- | --- | --- |
-| First image after a start | 35 to 41 s | 36 to 40 s |
-| Next images | 23 to 25 s | 23 to 24 s |
+| First image after a start | 27 to 28 s | 27 s |
+| Next images | 23 to 24 s | 22 to 23 s |
 | The same image on the CPU of the VM | 401 s | not run |
 
-The model's weights are held by the GPU of the Mac, not by the VM: the container used 0.5 to 1.0 GB of the VM's memory and the VM did not swap. An Ubuntu VM with 4096 MiB made the same images in the same time; less was not tried. On disk: the LocalAI image 3.3 GB (4.6 GB as Ubuntu's Docker counts it), the backend 0.4 GB, the model 2.1 GB. Larger models need more disk and more memory on the Mac; these figures are what was run, not a rule.
+The model's weights are held by the GPU of the Mac, not by the VM: the container used 0.2 to 0.9 GB of the VM's memory and the VM did not swap. An Ubuntu VM with 4096 MiB made the same images in the same time; less was not tried. On disk: the LocalAI image 3.3 GB (4.6 GB as Ubuntu's Docker counts it), the backend 0.4 GB, the model 2.1 GB. Larger models need more disk and more memory on the Mac; these figures are what was run, not a rule.
 
 The VM needs the base's virtual GPU (`/dev/dri/renderD128`). Without it the container does not start.
 
@@ -38,12 +38,15 @@ utm-cli create sd --base debian-13-arm64-r1 --app stable-diffusion/5.3.1-r1
 utm-cli start sd --check API=/models
 ```
 
-Use `ubuntu-26.04-arm64-r1` for an Ubuntu VM. The first start takes about three to four minutes: Docker pulls the image, LocalAI installs its backend and downloads the model (2.1 GB), all inside the VM. `start` then prints two addresses on the Mac's loopback, for example:
+Use `ubuntu-26.04-arm64-r1` for an Ubuntu VM. The first start takes one and a half to four minutes, depending on the connection: Docker pulls the image, LocalAI installs its backend and downloads the model (2.1 GB), all inside the VM. `start` then prints the address of the API on the Mac's loopback, for example `http://127.0.0.1:8080/v1`. It stays until `utm-cli stop sd`. Later starts download nothing.
 
-- `API`, `http://127.0.0.1:8080/v1`: the interface you use.
-- `WEB_UI`, `http://127.0.0.1:8080/app`: LocalAI's own page. It shows the model, its state and the backend's log. LocalAI 5.3.1 has no page that draws an image.
+`--check API=/models` lets `start`, `restart` and `status` ask the API for its list of models; without it they report the API as reached and not verified, because LocalAI answers 404 at `/v1` itself. The check shows that the API is up. It does not show that the model file is there: LocalAI lists the model from its description alone. If the download failed, for example because the model's host refused it, the first request answers with an error; `utm-cli restart sd` makes LocalAI try again, and this line in the log says that the file arrived and matched its digest:
 
-`--check API=/models` lets `start`, `restart` and `status` verify the API with a request that only a working server answers; without it they report the API as reached and not verified, because LocalAI answers 404 at `/v1` itself. The addresses stay until `utm-cli stop sd`. Later starts download nothing.
+```sh
+utm-cli ssh sd 'docker compose -p stable-diffusion logs localai | grep "downloaded and verified"'
+```
+
+LocalAI's own page, its chats, agents, tools and libraries of models and backends are switched off in this recipe. The port serves the API and nothing to click on.
 
 ## Make an image
 
@@ -68,15 +71,16 @@ The same seed, prompt and size give the same image, byte for byte, on both syste
 
 The default is Stable Diffusion 1.5, pruned, half precision: `v1-5-pruned-emaonly-fp16.safetensors`, 2.1 GB, from [Comfy-Org/stable-diffusion-v1-5-archive](https://huggingface.co/Comfy-Org/stable-diffusion-v1-5-archive) at one fixed commit, public, no login. Its license is the [CreativeML Open RAIL-M](https://huggingface.co/spaces/CompVis/stable-diffusion-license) license, which restricts some uses of the model and of its images; read it before you publish or sell what you make. The recipe holds the address and not the file: LocalAI downloads it into a Docker volume of the VM on first start and reads it from there afterwards.
 
-**Another model.** Set `MODEL_URL` to the HTTPS address of a checkpoint that stable-diffusion.cpp reads (`.safetensors`, `.ckpt` or `.gguf`) and `MODEL_FILE` to its file name. The request still names the model `stable-diffusion`.
+**Another model.** Three settings describe the model and are changed together: `MODEL_URL`, the HTTPS address of a checkpoint; `MODEL_FILE`, its file name; `MODEL_SHA256`, its SHA-256, or empty for no comparison. LocalAI keeps a download only if it matches the digest. A file of that name that the VM already has is not downloaded again, so a new address under an old name changes nothing. Only `.safetensors` files were tested. The request still names the model `stable-diffusion`.
 
 ```sh
 utm-cli create sd --base debian-13-arm64-r1 --app stable-diffusion/5.3.1-r1 \
   --env MODEL_URL=https://huggingface.co/Comfy-Org/stable-diffusion-v1-5-archive/resolve/9cfd069101959ca3828bf9c04a4419870832b74f/v1-5-pruned-emaonly.safetensors \
-  --env MODEL_FILE=v1-5-pruned-emaonly.safetensors
+  --env MODEL_FILE=v1-5-pruned-emaonly.safetensors \
+  --env MODEL_SHA256=6ce0161689b3853acaa03779ec93eafe75a02f4ced659bee03f50797806fa2fa
 ```
 
-**A model that needs a login.** Download the file yourself inside the VM with your credential, copy it into the models volume with `docker compose -p stable-diffusion cp <file> localai:/models/` and name it in `MODEL_FILE`; a file that is already there is not downloaded. Never put a credential into a setting, a command or the catalog page. This path was not tested.
+**A model that needs a login.** Download the file yourself inside the VM with your credential, copy it into the models volume with `docker compose -p stable-diffusion cp <file> localai:/models/`, name it in `MODEL_FILE` and set `MODEL_SHA256` to its digest or to nothing; a file that is already there is not downloaded. Never put a credential into a setting, a command or the catalog page. This path was not tested.
 
 ## Settings
 
@@ -84,6 +88,7 @@ utm-cli create sd --base debian-13-arm64-r1 --app stable-diffusion/5.3.1-r1 \
 | --- | --- | --- |
 | `MODEL_URL` | Stable Diffusion 1.5, fp16 | Address of the checkpoint that is downloaded on first start |
 | `MODEL_FILE` | `v1-5-pruned-emaonly-fp16.safetensors` | Name of that file in the VM: the last part of `MODEL_URL` |
+| `MODEL_SHA256` | the digest of the default file | SHA-256 the download must have; empty for no comparison |
 | `STEPS` | `20` | Sampling steps of one image |
 | `PORT` | `8080` | Port on the VM's loopback address |
 | `LOG_LEVEL` | `info` | `debug` also logs the GPU device and where the model's parts are placed |
@@ -101,11 +106,11 @@ utm-cli status sd
 utm-cli ssh sd 'docker compose -p stable-diffusion logs --tail 20 localai'
 ```
 
-`status` reports the service as running and each interface. To see the GPU at work, create the VM with `--env LOG_LEVEL=debug`: after the first image the log names the device (`ggml_vulkan: 0 = Virtio-GPU Venus (Apple M4)`) and says that every part of the model was placed on it (`compute Vulkan0, params Vulkan0`).
+`status` reports the service as running and the API. To see the GPU at work, create the VM with `--env LOG_LEVEL=debug`: after the first image the log names the device (`ggml_vulkan: 0 = Virtio-GPU Venus (Apple M4)`) and says that every part of the model was placed on it (`compute Vulkan0, params Vulkan0`).
 
 ## Limits
 
 - Tested with the default model at 512×512 and with the full-precision file of the same model: see [the results](../../../docs/results/r1-bases-2026-12-31.md).
-- LocalAI has no login here. It listens on the VM's loopback address only; do not change that. Anyone who can use the Mac can use the API and the page.
-- LocalAI is a general server with chats, agents and a model library. This recipe sets up image generation only; the rest is there and was not tested. Installing other models or backends from its page downloads into the VM.
+- The API has no login. It listens on the VM's loopback address only; do not change that. Anyone who can use the Mac can use it.
+- LocalAI is a general server with a page, chats, agents, tools and libraries of models and backends. This recipe switches those off and serves the image API only. Its metrics at `/metrics` and the API's description at `/swagger` are still served.
 - LocalAI and stable-diffusion.cpp are released under the MIT license; the model has its own license.

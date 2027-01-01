@@ -1,6 +1,7 @@
 # Stable Diffusion on Vulkan: LocalAI 5.3.1 with its stable-diffusion.cpp backend, both the unmodified ARM64
-# images of upstream. LocalAI serves an OpenAI-compatible API, which takes the prompt and returns the image, and a
-# page that shows the model and the logs; stable-diffusion.cpp draws the image on the virtual GPU of the VM.
+# images of upstream. LocalAI serves an OpenAI-compatible API, which takes the prompt and returns the image;
+# stable-diffusion.cpp draws the image on the virtual GPU of the VM. LocalAI's page, chats, agents, tools and
+# libraries are switched off: this recipe is the image API and nothing else.
 # Values come from the shell or from a .env file next to this file; see .env.example.
 name: stable-diffusion
 
@@ -15,13 +16,22 @@ services:
       # The virtual GPU of the VM. Without it the container does not start.
       - /dev/dri/renderD128:/dev/dri/renderD128
     ports:
-      # Loopback of the VM only: the page and the API have no authentication.
+      # Loopback of the VM only: the API has no authentication.
       - 127.0.0.1:${PORT:-8080}:8080
     environment:
       LOCALAI_LOG_LEVEL: ${LOG_LEVEL:-info}
-      # LocalAI installs its backends itself. It takes this one from the list below, on first start.
+      # LocalAI installs its backends itself. It takes this one from the list below, on first start, and from
+      # nowhere else: its own libraries of backends and models are off, so nothing unpinned can take its place.
       LOCALAI_BACKEND_GALLERIES: '[{"name":"pinned","url":"file:///backends/pinned-index.yaml"}]'
       LOCALAI_EXTERNAL_BACKENDS: stablediffusion-ggml
+      LOCALAI_OFFICIAL_LIBRARIES: "false"
+      # What this recipe does not use and would otherwise be open to anyone who reaches the port.
+      LOCALAI_DISABLE_WEBUI: "true"
+      LOCALAI_DISABLE_GALLERY_ENDPOINT: "true"
+      LOCALAI_DISABLE_MCP: "true"
+      LOCALAI_DISABLE_CHATS: "true"
+      LOCALAI_DISABLE_COLLECTIONS: "true"
+      LOCALAI_DISABLE_RUNTIME_SETTINGS: "true"
     volumes:
       - backends:/backends
       # The model LocalAI downloaded, and the images it made. They live and die with the VM.
@@ -42,7 +52,7 @@ configs:
         alias: stablediffusion-ggml
         uri: "oci://quay.io/go-skynet/local-ai-backends@sha256:b124c0f17d2b5465da38d026433b377918e169ea6ca18d2a37a7738d608efbc2"
   # LocalAI's description of the one model: it downloads MODEL_URL into the models volume on first start, as
-  # MODEL_FILE, and reads it from there afterwards.
+  # MODEL_FILE, compares it with MODEL_SHA256 when that is set, and reads it from there afterwards.
   model:
     content: |
       name: stable-diffusion
@@ -56,6 +66,7 @@ configs:
       download_files:
         - filename: ${MODEL_FILE}
           uri: ${MODEL_URL:?set MODEL_URL to the HTTPS address of a Stable Diffusion checkpoint}
+          sha256: "${MODEL_SHA256-}"
 
 volumes:
   backends:

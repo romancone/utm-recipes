@@ -246,7 +246,8 @@ builder_commit = "512832b11965bb9b85f145b61bb96dae2a81df38"
 [tested.application_files]
 ".env.example" = "416cc79e942f11b8573da8468e43c4021f0c0642d4c5fa412d6196b27ed5d099"
 "mise.toml" = "d63e06baf4185c8d7836333de7cf6a35ae311f97d21fa562a8a342196b625aa3"
-# Runs of 2026-12-31 on the Linux bases built on 2026-12-29: Stable Diffusion through LocalAI's stable-diffusion.cpp
+
+# Runs of 2027-01-01 on the Linux bases built on 2026-12-29: Stable Diffusion through LocalAI's stable-diffusion.cpp
 # backend on the Venus device, each guest on its own.
 
 [[tested]]
@@ -263,8 +264,8 @@ builder_commit = "512832b11965bb9b85f145b61bb96dae2a81df38"
 archive_sha256 = "e1eb05d2700047eeaba5fba87bddffd5d0c3f2e82d8dcf529152afc9271ce004"
 
 [tested.application_files]
-".env.example" = "7054e4c43549a9c89f9b7cbf7d612721d6c98e91114361bc72d4d087075aa5e2"
-"compose.yaml" = "3cf547f8f0d67a21b1ccae2b80e9a526383db4c58f769fb683867fa9dcdb5ce5"
+".env.example" = "7221782ca57ee45099149ad79893a5cd9d4316a7be9c58c1e1668100d44d063a"
+"compose.yaml" = "5dee3739de0684dcf38f1c6c4899dba5a7bb5b22ed7f1deae0bbf259a817fec9"
 
 [[tested]]
 base = "ubuntu-26.04-arm64-r1"
@@ -280,5 +281,5 @@ builder_commit = "512832b11965bb9b85f145b61bb96dae2a81df38"
 archive_sha256 = "9c8a208697ae2474675ad34e92f8093f1d5030a82a50d88419e236f78a201b07"
 
 [tested.application_files]
-".env.example" = "7054e4c43549a9c89f9b7cbf7d612721d6c98e91114361bc72d4d087075aa5e2"
-"compose.yaml" = "3cf547f8f0d67a21b1ccae2b80e9a526383db4c58f769fb683867fa9dcdb5ce5"
+".env.example" = "7221782ca57ee45099149ad79893a5cd9d4316a7be9c58c1e1668100d44d063a"
+"compose.yaml" = "5dee3739de0684dcf38f1c6c4899dba5a7bb5b22ed7f1deae0bbf259a817fec9"
