@@ -207,6 +207,45 @@ builder_commit = "512832b11965bb9b85f145b61bb96dae2a81df38"
 [tested.application_files]
 "mise.toml" = "cf36b0899b55d0910b5360c9f3fa60cbfa1ef8d8d8a2dcac77b66e77b7a5c2c5"
 
+# Run of 2026-12-31 on the same macOS base build: ComfyUI on stock Metal, through PyTorch's MPS, without the
+# capability shim.
+
+[[tested]]
+base = "macos-27-arm64-r1"
+application = "comfyui/0.50.0-r1"
+runtime = "mise"
+backend = "metal"
+evidence = "docs/results/macos-27-arm64-r1.md"
+
+[tested.base_inputs]
+restore_build = "26C62"
+restore_sha256 = "4a7db30fe135832b8955753c21722894324640f6cf772a5cb7522cda31d9cb87"
+build_config_sha256 = "164968c2a828bbaf019f41af56e78bd93f2ca1e2f2d0f6e39f54d3ea17e57e13"
+builder_commit = "512832b11965bb9b85f145b61bb96dae2a81df38"
+
+[tested.application_files]
+".env.example" = "416cc79e942f11b8573da8468e43c4021f0c0642d4c5fa412d6196b27ed5d099"
+"mise.toml" = "7b79e8ed2957766b5dd0fc9c4bb8462d4de73dea465fe12e2d6ac756221c153f"
+
+# Run of 2026-12-31 of the same revision after its workflow initialization was changed in review: a new VM, the
+# workflow saved, one image on MPS that matches the CPU's.
+
+[[tested]]
+base = "macos-27-arm64-r1"
+application = "comfyui/0.50.0-r1"
+runtime = "mise"
+backend = "metal"
+evidence = "docs/results/macos-27-arm64-r1.md"
+
+[tested.base_inputs]
+restore_build = "26C62"
+restore_sha256 = "4a7db30fe135832b8955753c21722894324640f6cf772a5cb7522cda31d9cb87"
+build_config_sha256 = "164968c2a828bbaf019f41af56e78bd93f2ca1e2f2d0f6e39f54d3ea17e57e13"
+builder_commit = "512832b11965bb9b85f145b61bb96dae2a81df38"
+
+[tested.application_files]
+".env.example" = "416cc79e942f11b8573da8468e43c4021f0c0642d4c5fa412d6196b27ed5d099"
+"mise.toml" = "d63e06baf4185c8d7836333de7cf6a35ae311f97d21fa562a8a342196b625aa3"
 # Runs of 2026-12-31 on the Linux bases built on 2026-12-29: Stable Diffusion through LocalAI's stable-diffusion.cpp
 # backend on the Venus device, each guest on its own.
 
