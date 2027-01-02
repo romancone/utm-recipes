@@ -81,7 +81,7 @@ API        http://127.0.0.1:8080/v1  verified: answers (HTTP 200 at the recipe's
 WEB_UI     http://127.0.0.1:8080/  verified: answers (HTTP 200 at /)
 ```
 
-`verified` means a request succeeded that succeeds only on a working interface. `/v1` is the base address for clients, and the server answers 404 to a plain request there whether or not a model is loaded, so the recipe declares the request that shows the API works: `UTM_CHECK_API=/models` in its `.env.example`. utm-cli 0.7.0 or later asks `/v1/models` at `start`, `status`, `restart` and `replace`, with nothing for you to type, and the address for clients stays `/v1`. An earlier utm-cli runs the same recipe without that check and reports the API as `reachable: not verified`.
+`verified` means a request succeeded that succeeds only on a working interface. `/v1` is the base address for clients, and the server answers 404 to a plain request there whether or not a model is loaded, so revision `b13526-r2` declares the request that shows the API works: `UTM_CHECK_API=/models` in its `.env.example`. The `r1` revision declares no interface and no check: utm-cli forwards and checks nothing for it. utm-cli 0.7.0 or later asks `/v1/models` at `start`, `status`, `restart` and `replace`, with nothing for you to type, and the address for clients stays `/v1`. An earlier utm-cli runs the same recipe without that check and reports the API as `reachable: not verified`. `utm-cli replace` therefore needs 0.7.0 or later for this recipe.
 
 `/v1/models` answers 200 once the server serves. `utm-cli replace` keeps a new VM only when every interface is verified. A request that returns text, as below, is still the only proof that the model answers; utm-cli never sends one as a check.
 
@@ -144,7 +144,7 @@ The recipe installs no notebook server and no kernel. From a notebook, use the H
 - A user must be signed in at the VM's console for the GPU to be available; the base signs `vmuser` in by itself.
 - Tested on one Mac, an Apple M4 with 16 GB, with the default model in a 6144 MiB VM. Other Macs, models and sizes are untested.
 - The API and the chat page have no login. They listen on the VM's loopback address only; anyone who can use the Mac can use them.
-- The model is on the VM's disk: removing or replacing the VM deletes it, and the new VM downloads it again.
+- The model is on the VM's disk: removing or replacing the VM deletes it. The new VM downloads the default model again; a GGUF file of your own (`MODEL_PATH`) is not downloaded: copy it into the new VM again.
 - llama.cpp has its own license (MIT), and so does the model you run.
 
 Measured results for exact revisions and bases are in [docs/results](../../../docs/results/). Shared steps are in the [walkthrough](../../../docs/walkthrough.md).

@@ -72,7 +72,7 @@ The owner of the Mac can read everything in the VM. The VM keeps what you put on
 | `LLAMA_PORT` | `8080` | Port on the VM's loopback address |
 | `LOG_VERBOSITY` | `3` | `4` also logs the GPU device and the layers it runs |
 
-Settings are fixed when the VM is created: `utm-cli create ... --env CONTEXT_SIZE=8192`. A VM with other settings is a new VM: `utm-cli replace llama --as llama2 --env CONTEXT_SIZE=8192` makes it, requires its interfaces to be verified (see Connect) and only then removes the old one. The new VM downloads the model again.
+Settings are fixed when the VM is created: `utm-cli create ... --env CONTEXT_SIZE=8192`. A VM with other settings is a new VM: `utm-cli replace llama --as llama2 --env CONTEXT_SIZE=8192` makes it, requires its interfaces to be verified (see Connect) and only then removes the old one. The new VM downloads the default model again; a file of your own is not carried over and must be copied into the new VM, which `replace` cannot wait for: with your own file, make the new VM with `create` and `start --no-app` instead.
 
 ## Connect
 
@@ -83,7 +83,7 @@ API        http://127.0.0.1:8080/v1  verified: answers (HTTP 200 at the recipe's
 WEB_UI     http://127.0.0.1:8080/  verified: answers (HTTP 200 at /)
 ```
 
-`verified` means a request succeeded that succeeds only on a working interface. `/v1` is the base address for clients, and the server answers 404 to a plain request there whether or not a model is loaded, so the recipe declares the request that shows the API works: `UTM_CHECK_API=/models` in its `.env.example`. utm-cli 0.7.0 or later asks `/v1/models` at `start`, `status`, `restart` and `replace`, with nothing for you to type, and the address for clients stays `/v1`. An earlier utm-cli runs the same recipe without that check and reports the API as `reachable: not verified`.
+`verified` means a request succeeded that succeeds only on a working interface. `/v1` is the base address for clients, and the server answers 404 to a plain request there whether or not a model is loaded, so revision `b13499-r2` declares the request that shows the API works: `UTM_CHECK_API=/models` in its `.env.example`. The `r1` revision declares no interface and no check: utm-cli forwards and checks nothing for it. utm-cli 0.7.0 or later asks `/v1/models` at `start`, `status`, `restart` and `replace`, with nothing for you to type, and the address for clients stays `/v1`. An earlier utm-cli runs the same recipe without that check and reports the API as `reachable: not verified`. `utm-cli replace` therefore needs 0.7.0 or later for this recipe.
 
 `/v1/models` answers 200 once the server serves. `utm-cli replace` keeps a new VM only when every interface is verified. A request that returns text, as below, is still the only proof that the model answers; utm-cli never sends one as a check.
 
@@ -179,7 +179,7 @@ A request to the API from a notebook uses the server. It does not run the notebo
 - The GPU path is Vulkan through the VM's Venus device, which passes the calls to the GPU of the Mac. All layers of the default model run there; nothing in this recipe runs a model on the CPU.
 - Tested on one Mac, an Apple M4 with 16 GB, with the default model in a 6144 MiB VM, on Ubuntu and on Debian each on its own. Other Macs, models and sizes are untested.
 - The API and the chat page have no login. They listen on the VM's loopback address only; anyone who can use the Mac can use them.
-- The model is on the VM's disk: removing or replacing the VM deletes it, and the new VM downloads it again.
+- The model is on the VM's disk: removing or replacing the VM deletes it. The new VM downloads the default model again; a GGUF file of your own (`COMPOSE_PROFILES=file`) is not downloaded: copy it into the new VM again.
 - llama.cpp has its own license (MIT), and so does the model you run.
 
 Measured results for exact revisions and bases are in [docs/results](../../../docs/results/). Shared steps are in the [walkthrough](../../../docs/walkthrough.md), in [Build a Linux base](../../../docs/build.md) and in [the workspace guide](../../../docs/workspace.md).

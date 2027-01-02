@@ -44,7 +44,7 @@ Use `ubuntu-26.04-arm64-r1` for an Ubuntu VM. The first start takes one and a ha
 API        http://127.0.0.1:8080/v1  verified: answers (HTTP 200 at the recipe's check /v1/models)
 ```
 
-LocalAI answers 404 at `/v1` itself, so the recipe declares the request that shows the API works: `UTM_CHECK_API=/models` in its `.env.example`. utm-cli 0.7.0 or later asks `/v1/models` at `start`, `status`, `restart` and `replace`, with nothing for you to type; the address for clients stays `/v1`. An earlier utm-cli runs the same recipe without that check and reports the API as `reachable: not verified`.
+LocalAI answers 404 at `/v1` itself, so the recipe declares the request that shows the API works: `UTM_CHECK_API=/models` in its `.env.example`. utm-cli 0.7.0 or later asks `/v1/models` at `start`, `status`, `restart` and `replace`, with nothing for you to type; the address for clients stays `/v1`. An earlier utm-cli runs the same recipe without that check and reports the API as `reachable: not verified`. `utm-cli replace` therefore needs 0.7.0 or later for this recipe.
 
 The check shows that the API is up. It does not show that the model file is there: LocalAI lists the model from its description alone, and utm-cli never makes an image as a check. If the download failed, for example because the model's host refused it, the first request answers with an error; `utm-cli restart sd` makes LocalAI try again, and this line in the log says that the file arrived and matched its digest:
 
