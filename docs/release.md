@@ -1,6 +1,6 @@
 # Release a base image
 
-A release publishes one VM archive for one Ubuntu or Debian base revision. A macOS base is never released: it is built on each owner's Mac. The archive is built and tested on an Apple Silicon Mac by a person logged in to it. GitHub Actions repeats the portable checks and deploys the download page; the release itself does not depend on it.
+A release publishes one VM archive for one Debian base revision: Debian is the only base the catalog offers as a download. An Ubuntu base is built by each user with `utm-cli build`, and the catalog never offers a release of it, whatever exists under its name. A macOS base is never released: it is built on each owner's Mac. The archive is built and tested on an Apple Silicon Mac by a person logged in to it. GitHub Actions repeats the portable checks and deploys the download page; the release itself does not depend on it.
 
 Do not register the build Mac as a self-hosted runner: this repository is public, and a pull request could then run code on it. Build only reviewed commits.
 
@@ -11,7 +11,7 @@ Do not register the build Mac as a self-hosted runner: this repository is public
 The tag is the name of the base: `<os>-<release>-<arch>-<revision>`.
 
 ```bash
-TAG=debian-13-arm64-r1        # or ubuntu-26.04-arm64-r1
+TAG=debian-13-arm64-r1
 OUT=~/utm-bases/$TAG
 ```
 
@@ -94,7 +94,7 @@ utm-cli verify linux --archive "$OUT/downloaded/$TAG-utm.zip" --manifest "$OUT/d
 
 ## 5. Check the public release
 
-Signed out of GitHub, on the Mac that built the image, test Download, Open in UTM and Build yourself from the [README](../README.md). Use only published files, one VM at a time. Do this for Ubuntu and for Debian separately.
+Signed out of GitHub, on the Mac that built the image, test Download, Open in UTM and Build yourself from the [README](../README.md). Use only published files, one VM at a time. On Debian test all three ways. On Ubuntu test Build yourself, and confirm that the catalog shows neither Download nor Open in UTM for it.
 
 ## Withdraw a release
 

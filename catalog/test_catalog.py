@@ -1245,7 +1245,7 @@ class ApplicationPages(Copy):
             self.record(DEB, RECIPE2, **named)
             commit = self.commit()
             files, _ = self.files()
-            download, own = self.run_page(files, RECIPE2, [["own", True]])["states"]
+            download, own = self.run_page(files, RECIPE2, [["own", True]], f"#base={DEB}")["states"]
             return commit, download, own
         self.build(DEB)
         # A run on the inputs alone, next to a published build of them. The download is not called tested and says
@@ -1290,7 +1290,7 @@ class ApplicationPages(Copy):
         self.assertEqual((debian["base"], debian["address"], debian["downloads"], debian["rejected"]), (BASE, f"#base={BASE}", None, ""))
         self.assertIn(f"--base {local[BASE]} \\\n  --app llama.cpp/b13499-r2", debian["command"])
         self.assertTrue(debian["evidence"].startswith(f"Warning: not tested. No published test ran exactly these recipe files on {BASE}"))
-        self.assertEqual((debian["results"], debian["buildguide"]["href"]), (None, f"{c.REPOSITORY}/blob/{commit}/docs/build.md"))
+        self.assertEqual((debian["results"], debian["buildguide"]["href"]), ({"href": f"{c.REPOSITORY}/blob/{commit}/{RESULTS[BASE]}", "text": f"Earlier results for {BASE}"}, f"{c.REPOSITORY}/blob/{commit}/docs/build.md"))
         self.assertIn(f"{BASE} is not offered as a download", debian["nodownload"])
         self.assertEqual(debian["build"], f"utm-cli build --base {BASE} \\\n  --catalog-commit {commit} \\\n  --output {c.OUTPUT}/{BASE}")
         for state in (debian, edited, named, own, moved):
@@ -1336,12 +1336,11 @@ class ApplicationPages(Copy):
         self.edit(DEB_CLOUD_INIT, "package_upgrade: false", "package_upgrade: true")
         self.commit()
         files, problems = self.files()
-        stale = self.run_page(files, RECIPE2)["states"][0]
+        stale = self.run_page(files, RECIPE2, fragment=f"#base={DEB}")["states"][0]
         self.assertEqual((len(problems), stale["base"], stale["downloads"], self.offered(files)), (1, DEB, None, []))
         self.assertIn(f"--base {local[DEB]} ", stale["command"])
         self.assertTrue(stale["evidence"].startswith("Warning: not tested."))                             # the record names the earlier input
-        self.assertIn("earlier build under the same name", stale["evidence"])
-        self.assertEqual(stale["results"]["text"], f"Earlier results for {DEB}")
+        self.assertEqual(stale["results"], None)                                                       # no results are kept under Debian's own name
         # macOS: local instructions only.
         mac = self.run_page(files, MLX2, [["set", "PORT", "8081"]])
         self.assertIn(f"--base {local[MAC]} \\\n  --app mlx-lm/0.32.2-r2 \\\n  --env PORT=8081", mac["clipboard"])

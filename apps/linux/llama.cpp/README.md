@@ -79,26 +79,22 @@ Settings are fixed when the VM is created: `utm-cli create ... --env CONTEXT_SIZ
 The server listens on the VM's loopback address only and has no authentication. `utm-cli start` forwards it to the Mac's loopback address and prints the addresses:
 
 ```
-API        http://127.0.0.1:8080/v1  reachable: not verified: HTTP 404 at /v1 is no working answer, ...
+API        http://127.0.0.1:8080/v1  verified: answers (HTTP 200 at the recipe's check /v1/models)
 WEB_UI     http://127.0.0.1:8080/  verified: answers (HTTP 200 at /)
 ```
 
-`reachable` means the address answered and nothing shows that it works: `/v1` is the base address for clients, and the server answers 404 to a plain request there whether or not a model is loaded. `verified` means a request succeeded that succeeds only on a working interface. utm-cli knows no application, so the request that proves the API is named by you:
+`verified` means a request succeeded that succeeds only on a working interface. `/v1` is the base address for clients, and the server answers 404 to a plain request there whether or not a model is loaded, so the recipe declares the request that shows the API works: `UTM_CHECK_API=/models` in its `.env.example`. utm-cli 0.7.0 or later asks `/v1/models` at `start`, `status`, `restart` and `replace`, with nothing for you to type, and the address for clients stays `/v1`. An earlier utm-cli runs the same recipe without that check and reports the API as `reachable: not verified`.
 
-```sh
-utm-cli start llama --check API=/models
-```
-
-It asks `/v1/models`, which answers 200 once the server serves. The check is kept for `restart`, `status` and `replace`; `utm-cli replace` keeps a new VM only when every interface is verified, so it needs this check. A request that returns text, as below, is still the only proof that the model answers.
+`/v1/models` answers 200 once the server serves. `utm-cli replace` keeps a new VM only when every interface is verified. A request that returns text, as below, is still the only proof that the model answers; utm-cli never sends one as a check.
 
 On first start the address answers once the model is downloaded and loaded; until then `start` waits and `utm-cli status llama` shows the state. If port 8080 is in use on the Mac, another is taken and printed; `utm-cli start llama --port 8080=18080` fixes one.
 
 ```sh
 curl -s http://127.0.0.1:8080/v1/chat/completions -H 'Content-Type: application/json' \
-  -d '{"messages":[{"role":"user","content":"What is the capital of France? One word."}],"max_tokens":64}'
+  -d '{"messages":[{"role":"user","content":"What is the capital of France? One word."}],"max_tokens":800}'
 ```
 
-The answer is JSON with the text in `choices[0].message.content` and the token counts in `usage`. Open `http://127.0.0.1:8080/` in a browser for the chat page. Any OpenAI-compatible client works with the base URL `http://127.0.0.1:8080/v1` and any API key.
+The answer is JSON with the text in `choices[0].message.content` and the token counts in `usage`. The default model reasons before it answers, and the reasoning counts against `max_tokens`: with a small limit the answer comes back empty, with `finish_reason` `length`. 800 tokens were enough for this question. Open `http://127.0.0.1:8080/` in a browser for the chat page. Any OpenAI-compatible client works with the base URL `http://127.0.0.1:8080/v1` and any API key.
 
 From another computer, the owner of the Mac hands out an access profile ([remote access](https://github.com/romancone/utm-cli/blob/main/docs/remote-access.md)); its `README.txt` has the commands and the same addresses.
 
@@ -177,5 +173,13 @@ A request to the API from a notebook uses the server. It does not run the notebo
 - A request as above returns text, not only a listening port: that is the check that counts.
 - The GPU: with `LOG_VERBOSITY=4` the server's log names the Vulkan device and `offloaded N/N layers to GPU`: `utm-cli ssh llama 'cd ~/.local/share/utm-cli/application && docker compose logs' | grep -i -e vulkan -e offloaded`.
 - After `utm-cli restart llama` the same request works again without a new download.
+
+## Limits
+
+- The GPU path is Vulkan through the VM's Venus device, which passes the calls to the GPU of the Mac. All layers of the default model run there; nothing in this recipe runs a model on the CPU.
+- Tested on one Mac, an Apple M4 with 16 GB, with the default model in a 6144 MiB VM, on Ubuntu and on Debian each on its own. Other Macs, models and sizes are untested.
+- The API and the chat page have no login. They listen on the VM's loopback address only; anyone who can use the Mac can use them.
+- The model is on the VM's disk: removing or replacing the VM deletes it, and the new VM downloads it again.
+- llama.cpp has its own license (MIT), and so does the model you run.
 
 Measured results for exact revisions and bases are in [docs/results](../../../docs/results/). Shared steps are in the [walkthrough](../../../docs/walkthrough.md), in [Build a Linux base](../../../docs/build.md) and in [the workspace guide](../../../docs/workspace.md).

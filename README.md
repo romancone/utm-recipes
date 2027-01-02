@@ -2,7 +2,26 @@
 
 Ready-to-run virtual machines for [UTM](https://mac.getutm.app/) on Apple Silicon, with the recipes to rebuild them. The GPU of the Mac works inside the VM: through Vulkan in Ubuntu and Debian, through Metal in macOS.
 
-You need an Apple Silicon Mac and stock UTM 5.0.9 or later. [utm-cli](https://github.com/romancone/utm-cli#install) builds the bases and does the steps for you; a downloaded Linux image also runs by hand with nothing from this project installed.
+You need an Apple Silicon Mac and stock UTM 5.0.9 or later. [utm-cli](https://github.com/romancone/utm-cli#install) builds the bases and does the steps for you; a downloaded Debian image also runs by hand with nothing from this project installed.
+
+## Start with a working application
+
+A chat model on the GPU of your Mac, in a Debian VM, in three commands. Install [utm-cli](https://github.com/romancone/utm-cli#install) and `qemu-img` (for example `brew install qemu`) first.
+
+```sh
+utm-cli build --base debian-13-arm64-r1 --output ~/utm-bases/debian-13-arm64-r1
+utm-cli create llama --base ~/utm-bases/debian-13-arm64-r1/debian-13-arm64-r1.utm --app llama.cpp/b13499-r2
+utm-cli start llama
+```
+
+The first command builds the base once, in a few minutes, from Debian's own cloud image. The second makes a VM from it. The third starts it: llama.cpp downloads a small public model (1.3 GB) inside the VM, and `start` prints the address of its API on your Mac. Ask it something:
+
+```sh
+curl -s http://127.0.0.1:8080/v1/chat/completions -H 'Content-Type: application/json' \
+  -d '{"messages":[{"role":"user","content":"What is the capital of France? One word."}],"max_tokens":800}'
+```
+
+Use the address that `start` printed if it is not port 8080. The answer is JSON with the text in `choices[0].message.content`; `http://127.0.0.1:8080/` is a chat page in the browser. `utm-cli stop llama` stops the VM and `utm-cli remove llama` deletes it with its disk. The [catalog](https://romancone.github.io/utm-recipes/) writes these commands for every application and base, with your settings.
 
 ## Ubuntu 26.04 ARM64 r1 and Debian 13 ARM64 r1
 
@@ -11,7 +30,7 @@ Plain Linux server VMs with Vulkan, Docker, Compose, SSH and JupyterLab, which i
 | | |
 | --- | --- |
 | **Build yourself** | [Build a Linux base](docs/build.md) with the installed utm-cli: one command from the [catalog](https://romancone.github.io/utm-recipes/), no checkout of any repository. Always available. |
-| **Download** or **Open in UTM** | In the [catalog](https://romancone.github.io/utm-recipes/), with the SHA-256 and the exact versions. It offers them for a base only while a published release matches that base's recipe exactly; otherwise it offers neither. |
+| **Download** or **Open in UTM** | Debian only. In the [catalog](https://romancone.github.io/utm-recipes/), with the SHA-256 and the exact versions, and only while a published release matches the Debian recipe exactly; otherwise it offers neither. Ubuntu is not offered as a download. |
 
 With utm-cli, `utm-cli create` makes a VM from a base. By hand, follow [the walkthrough](docs/walkthrough.md): keep the imported VM as a template, clone it, add your first-boot data and connect. **Do not start the imported VM itself.**
 
@@ -38,7 +57,7 @@ Optional. An inference server runs on the GPU and is reached from the Mac over S
 
 A ready-to-use revision of a server starts with its defaults: the application downloads a small public model in the VM on first start. An environment, such as PyTorch, takes no model. The [catalog](https://romancone.github.io/utm-recipes/) lists every revision; a revision's page shows the whole recipe, lets you change its settings and writes the [utm-cli](https://github.com/romancone/utm-cli#install) command that creates the VM. The same page links `parameters.json`, the revision's public inputs for programs.
 
-Ubuntu and Debian share the Linux applications. On a Linux application's page you choose the base; the command, the test evidence and the download follow your choice. Each base is tested on its own: a result for Ubuntu says nothing about Debian. An untested combination is allowed and marked with a warning.
+Ubuntu and Debian share the Linux applications. On a Linux application's page you choose the base; the command, the test evidence and, for Debian, the download follow your choice. Each base is tested on its own: a result for Ubuntu says nothing about Debian. An untested combination is allowed and marked with a warning.
 
 Every VM can open JupyterLab in the browser of the Mac: see [the workspace guide](docs/workspace.md).
 

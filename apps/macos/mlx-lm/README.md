@@ -69,25 +69,21 @@ Settings are fixed when the VM is created: `utm-cli create ... --env PORT=8081`.
 The server listens on the VM's loopback address only and has no authentication. `utm-cli start` forwards it to the Mac's loopback address and prints the address:
 
 ```
-API        http://127.0.0.1:8080/v1  reachable: not verified: HTTP 404 at /v1 is no working answer, ...
+API        http://127.0.0.1:8080/v1  verified: answers (HTTP 200 at the recipe's check /v1/models)
 ```
 
-`reachable` means the address answered and nothing shows that it works: `/v1` is the base address for clients, and the server answers 404 to a plain request there whether or not a model is loaded. `verified` means a request succeeded that succeeds only on a working interface. utm-cli knows no application, so the request that proves the API is named by you:
+`verified` means a request succeeded that succeeds only on a working interface. `/v1` is the base address for clients, and the server answers 404 to a plain request there whether or not a model is loaded, so the recipe declares the request that shows the API works: `UTM_CHECK_API=/models` in its `.env.example`. utm-cli 0.7.0 or later asks `/v1/models` at `start`, `status`, `restart` and `replace`, with nothing for you to type, and the address for clients stays `/v1`. An earlier utm-cli runs the same recipe without that check and reports the API as `reachable: not verified`.
 
-```sh
-utm-cli start mlx --check API=/models
-```
-
-It asks `/v1/models`, which answers 200 once the server serves; MLX LM loads the model only when it is first asked, so this check does not show that the model is there. The check is kept for `restart`, `status` and `replace`; `utm-cli replace` keeps a new VM only when every interface is verified, so it needs this check. A request that returns text, as below, is still the only proof that the model answers.
+`/v1/models` answers 200 once the server serves; MLX LM loads the model only when it is first asked, so the check does not show that the model is there. `utm-cli replace` keeps a new VM only when every interface is verified. A request that returns text, as below, is still the only proof that the model answers; utm-cli never sends one as a check.
 
 On first start the address answers once the environment is installed. MLX LM fetches and loads the model when it is first asked, so the first request takes as long as the download; later requests are immediate. If port 8080 is in use on the Mac, another is taken and printed; `utm-cli start mlx --port 8080=18080` fixes one.
 
 ```sh
 curl -s http://127.0.0.1:8080/v1/chat/completions -H 'Content-Type: application/json' \
-  -d '{"messages":[{"role":"user","content":"What is the capital of France? One word."}],"max_tokens":64}'
+  -d '{"messages":[{"role":"user","content":"What is the capital of France? One word."}],"max_tokens":800}'
 ```
 
-The answer is JSON with the text in `choices[0].message.content` and the token counts in `usage`. There is no chat page: MLX LM serves the API only. From another computer, use an access profile ([remote access](https://github.com/romancone/utm-cli/blob/main/docs/remote-access.md)).
+The answer is JSON with the text in `choices[0].message.content` and the token counts in `usage`. The default model reasons before it answers, and the reasoning counts against `max_tokens`: with a small limit the answer comes back empty, with `finish_reason` `length`. 800 tokens were enough for this question. There is no chat page: MLX LM serves the API only. From another computer, use an access profile ([remote access](https://github.com/romancone/utm-cli/blob/main/docs/remote-access.md)).
 
 ## By hand, without `create --app`
 
@@ -116,7 +112,7 @@ tail -f ~/Library/Logs/utm-base-app.log
 
 ```bash
 curl -s http://127.0.0.1:8080/v1/chat/completions -H 'Content-Type: application/json' \
-  -d '{"messages":[{"role":"user","content":"What is the capital of France?"}],"max_tokens":40}'
+  -d '{"messages":[{"role":"user","content":"What is the capital of France?"}],"max_tokens":800}'
 ```
 
 Only one application runs in a VM at a time.
@@ -132,5 +128,16 @@ The recipe installs no notebook server and no kernel. From a notebook, use the H
 - A request as above returns text: that is the check that counts.
 - The GPU: `utm-cli bench` records the Mac's GPU load during the requests, and reports the backend as unverified because MLX LM logs nothing about it. In the VM, `vmmap --summary $(pgrep -f mlx_lm.server)` shows the server's GPU memory in the line `IOAccelerator (graphics)`: about the size of the model once it is loaded.
 - After `utm-cli restart mlx` the same request works again without a new download.
+
+## Limits
+
+- The GPU path is stock Metal, which MLX uses in a VM without the capability shim. MLX LM logs nothing about the GPU; the checks above are how to see it.
+- A user must be signed in at the VM's console for the GPU to be available; the base signs `vmuser` in by itself.
+- MLX LM loads the model at the first request, not at start. The start check shows that the server answers, not that the model is there.
+- There is no chat page: MLX LM serves the API only.
+- Tested on one Mac, an Apple M4 with 16 GB, with the default model in a 6144 MiB VM. Other Macs, models and sizes are untested.
+- The API has no login. It listens on the VM's loopback address only; anyone who can use the Mac can use it.
+- The model is on the VM's disk: removing or replacing the VM deletes it, and the new VM downloads it again.
+- MLX LM has its own license (MIT), and so does the model you run.
 
 Measured results for exact revisions and bases are in [docs/results](../../../docs/results/). Shared steps are in the [walkthrough](../../../docs/walkthrough.md).
