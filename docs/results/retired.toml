@@ -1,0 +1,58 @@
+# Records of runs of application revisions that the catalog no longer holds. Each record is as it stood in
+# tested.toml, with the exact inputs and file digests of its run, and the results it cites are still in this folder.
+# Nothing reads this file: it is history, and no record here says anything about a revision the catalog holds now.
+#
+# The recipes themselves are in the history of this repository, for example at commit
+# ec4f73fa36ae0934a3b65188cfe5008bb7253af9:
+#   apps/linux/llama.cpp/b13499-r1    replaced by b13499-r2 with COMPOSE_PROFILES=file
+#   apps/macos/llama.cpp/b13526-r1    replaced by b13526-r2 with MODEL_PATH
+#   apps/macos/mlx-lm/0.32.2-r1       replaced by 0.32.2-r2 with MODEL_PATH
+
+[[tested]]
+base = "ubuntu-26.04-arm64-r1"
+application = "llama.cpp/b13499-r1"
+runtime = "Docker Compose"
+backend = "vulkan-venus"
+evidence = "docs/results/ubuntu-26.04-arm64-r1.md"
+
+[tested.base_inputs]
+source_sha256 = "7fd0f52ad740e2ab1b174b3019eded655ed9334a5815098eb0e8c0056b9ee950"
+cloud_init_sha256 = "85aabded776d3e06ebc1458011240b3d44fe12ef3bb09dc39a623c87f751713a"
+
+[tested.application_files]
+".env.example" = "745d92c2cd403815f16d076f8fccc12144b2d3c2cedfab9a375741c149acca13"
+"compose.yaml" = "0718621fe215b67f619f1297877d8c43025f59230659be471295905e86eb8e1b"
+
+[[tested]]
+base = "macos-27-arm64-r1"
+application = "llama.cpp/b13526-r1"
+runtime = "mise"
+backend = "metal-shim"
+evidence = "docs/results/macos-27-arm64-r1.md"
+
+[tested.base_inputs]
+restore_build = "26C62"
+restore_sha256 = "4a7db30fe135832b8955753c21722894324640f6cf772a5cb7522cda31d9cb87"
+builder_commit = "52786ea08f57c7ccd033ceca11d1064a44101781"
+build_config_sha256 = "d44676d401fa9cb8390f5124201de707b140255d994f88a1ebba3bf4874c7c24"
+
+[tested.application_files]
+".env.example" = "7b96d7bd6020ae5309ca3f4cfb44706de8b4fe163e88e77380fee21c0a4ceb2f"
+"mise.toml" = "6e30c6befaf89bd2b5854c2be0eb89b5fe510097c47be073e1989c37d52a5956"
+
+[[tested]]
+base = "macos-27-arm64-r1"
+application = "mlx-lm/0.32.2-r1"
+runtime = "mise"
+backend = "metal"
+evidence = "docs/results/macos-27-arm64-r1.md"
+
+[tested.base_inputs]
+restore_build = "26C62"
+restore_sha256 = "4a7db30fe135832b8955753c21722894324640f6cf772a5cb7522cda31d9cb87"
+builder_commit = "52786ea08f57c7ccd033ceca11d1064a44101781"
+build_config_sha256 = "d44676d401fa9cb8390f5124201de707b140255d994f88a1ebba3bf4874c7c24"
+
+[tested.application_files]
+".env.example" = "a8e80688b9519d044ec9626f0a1646af4e0b4eed9edd2781ba34ee54826d953d"
+"mise.toml" = "ef67439b681eef4cb7a05745fabcf30985c4d475c6f7bc67e19bda6fed19696c"

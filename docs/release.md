@@ -1,6 +1,6 @@
 # Release a base image
 
-A release publishes one VM archive for one Ubuntu or Debian base revision. A macOS base is never released: it is built on each owner's Mac. The archive is built and tested on an Apple Silicon Mac by a person logged in to it. GitHub Actions repeats the portable checks and deploys the download page; the release itself does not depend on it.
+A release publishes one VM archive for one Debian base revision: Debian is the only base the catalog offers as a download. An Ubuntu base is built by each user with `utm-cli build`, and the catalog never offers a release of it, whatever exists under its name. A macOS base is never released: it is built on each owner's Mac. The archive is built and tested on an Apple Silicon Mac by a person logged in to it. GitHub Actions repeats the portable checks and deploys the download page; the release itself does not depend on it.
 
 Do not register the build Mac as a self-hosted runner: this repository is public, and a pull request could then run code on it. Build only reviewed commits.
 
@@ -11,7 +11,7 @@ Do not register the build Mac as a self-hosted runner: this repository is public
 The tag is the name of the base: `<os>-<release>-<arch>-<revision>`.
 
 ```bash
-TAG=debian-13-arm64-r1        # or ubuntu-26.04-arm64-r1
+TAG=debian-13-arm64-r1
 OUT=~/utm-bases/$TAG
 ```
 
@@ -65,9 +65,11 @@ In a clean checkout of the reviewed commit on `main`. `gh auth status` must show
 git tag "$TAG" && git push origin "refs/tags/$TAG"
 git ls-remote origin "refs/tags/$TAG"
 gh release create "$TAG" --repo romancone/utm-recipes --verify-tag --draft --title "$TAG" \
-  --notes "$TAG for stock UTM. Start with the README." \
+  --notes-file "$OUT/notes.md" \
   "$OUT/release/$TAG-utm.zip" "$OUT/release/$TAG.manifest.json"
 ```
+
+`$OUT/notes.md` holds the release notes. Write them first: what the image is, the statement that it is not an official Debian image, the SHA-256 of both files, and the link to the page of [sources and notices](#sources-and-notices) at the tagged commit, `https://github.com/romancone/utm-recipes/blob/<commit>/docs/sources/$TAG.md`.
 
 `git ls-remote` must print the reviewed commit. A draft is not public. Download both files again and compare each with the local file and with the digest GitHub reports for it:
 
@@ -92,9 +94,13 @@ To check a downloaded archive in UTM without any private file, give the verifier
 utm-cli verify linux --archive "$OUT/downloaded/$TAG-utm.zip" --manifest "$OUT/downloaded/$TAG.manifest.json"
 ```
 
+## Sources and notices
+
+A released image passes other people's software on, so every release has one page in [docs/sources](sources/), named like the tag, and its release notes link to that page at the tagged commit. The page lists every package of the image with its exact version, as the build report recorded it, with a link to its source on [Debian Snapshot](https://snapshot.debian.org/), the licenses, and the statement that the image is not an official Debian image. Write it from the build report of the very build that is released, and merge it before the tag is made. The release holds the two files and nothing else: no source archive and no third file.
+
 ## 5. Check the public release
 
-Signed out of GitHub, on the Mac that built the image, test Download, Open in UTM and Build yourself from the [README](../README.md). Use only published files, one VM at a time. Do this for Ubuntu and for Debian separately.
+Signed out of GitHub, on the Mac that built the image, test Download, Open in UTM and Build yourself from the [README](../README.md). Use only published files, one VM at a time. On Debian test all three ways. On Ubuntu test Build yourself, and confirm that the catalog shows neither Download nor Open in UTM for it.
 
 ## Withdraw a release
 

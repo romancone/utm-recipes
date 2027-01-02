@@ -35,14 +35,18 @@ The VM needs the base's virtual GPU (`/dev/dri/renderD128`). Without it the cont
 
 ```sh
 utm-cli create sd --base debian-13-arm64-r1 --app stable-diffusion/5.3.1-r1
-utm-cli start sd --check API=/models
+utm-cli start sd
 ```
 
-The command that the catalog page writes ends with a plain `utm-cli start`, without the check. It starts the same server and reports the API as reached and not verified; run `utm-cli start <name> --check API=/models` after it, with the VM's name from the page: the VM keeps running, the API is checked, and `restart` and `status` keep the check.
+Use `ubuntu-26.04-arm64-r1` for an Ubuntu VM. The first start takes one and a half to four minutes, depending on the connection: Docker pulls the image, LocalAI installs its backend and downloads the model (2.1 GB), all inside the VM. `start` then prints the address of the API on the Mac's loopback. It stays until `utm-cli stop sd`. Later starts download nothing.
 
-Use `ubuntu-26.04-arm64-r1` for an Ubuntu VM. The first start takes one and a half to four minutes, depending on the connection: Docker pulls the image, LocalAI installs its backend and downloads the model (2.1 GB), all inside the VM. `start` then prints the address of the API on the Mac's loopback, for example `http://127.0.0.1:8080/v1`. It stays until `utm-cli stop sd`. Later starts download nothing.
+```
+API        http://127.0.0.1:8080/v1  verified: answers (HTTP 200 at the recipe's check /v1/models)
+```
 
-`--check API=/models` lets `start`, `restart` and `status` ask the API for its list of models; without it they report the API as reached and not verified, because LocalAI answers 404 at `/v1` itself. The check shows that the API is up. It does not show that the model file is there: LocalAI lists the model from its description alone. If the download failed, for example because the model's host refused it, the first request answers with an error; `utm-cli restart sd` makes LocalAI try again, and this line in the log says that the file arrived and matched its digest:
+LocalAI answers 404 at `/v1` itself, so the recipe declares the request that shows the API works: `UTM_CHECK_API=/models` in its `.env.example`. utm-cli 0.7.0 or later asks `/v1/models` at `start`, `status`, `restart` and `replace`, with nothing for you to type; the address for clients stays `/v1`. An earlier utm-cli runs the same recipe without that check and reports the API as `reachable: not verified`. `utm-cli replace` therefore needs 0.7.0 or later for this recipe.
+
+The check shows that the API is up. It does not show that the model file is there: LocalAI lists the model from its description alone, and utm-cli never makes an image as a check. If the download failed, for example because the model's host refused it, the first request answers with an error; `utm-cli restart sd` makes LocalAI try again, and this line in the log says that the file arrived and matched its digest:
 
 ```sh
 utm-cli ssh sd 'docker compose -p stable-diffusion logs localai | grep "downloaded and verified"'

@@ -31,6 +31,8 @@ A macOS guest itself uses about 3 GB of memory. The environment is about 750 MB 
 
 A user must be signed in at the VM's console for the GPU to be available; the base signs `vmuser` in by itself.
 
+The recipe needs [utm-cli](https://github.com/romancone/utm-cli#install) 0.6.0 or later: it is the first version that reports a start task that ends, as this one does, as a successful start.
+
 ## Create and use
 
 ```sh
@@ -77,7 +79,7 @@ The environment, your packages and `~/workspace` are on the VM's disk. They surv
 
 ## Check that it works
 
-- The recipe's start task prints the environment into `~/Library/Logs/utm-base-app.log` and ends; nothing is left running. `utm-cli status pytorch` reports that as the service having passed only in a utm-cli that contains [romancone/utm-cli#13](https://github.com/romancone/utm-cli/pull/13). utm-cli 0.5.0 reports the service as not running, which is wrong for this recipe: the checks below are the ones that count.
+- The recipe's start task prints the environment into `~/Library/Logs/utm-base-app.log` and ends; nothing is left running. `utm-cli status pytorch` reports that as `service passed`, with utm-cli 0.6.0 or later. utm-cli 0.5.0 reports the service as not running, which is wrong for this recipe, so use 0.6.0 or later.
 - The result is right, not only fast. This prints two rows of zeros with this build and the bias with the official wheel in a VM:
 
 ```sh

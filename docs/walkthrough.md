@@ -1,8 +1,8 @@
 # Run a Linux VM with stock UTM
 
-This guide takes you from an Ubuntu or a Debian image to a running VM by hand. You need no command-line tool from this project for a downloaded image. With [utm-cli](https://github.com/romancone/utm-cli#install), one command from the [catalog](https://romancone.github.io/utm-recipes/) does the same and adds an application.
+This guide takes you from a Debian or an Ubuntu image to a running VM by hand. You need no command-line tool from this project for a downloaded Debian image. With [utm-cli](https://github.com/romancone/utm-cli#install), one command from the [catalog](https://romancone.github.io/utm-recipes/) does the same and adds an application.
 
-The steps are the same for both distributions. The examples use `ubuntu-26.04-arm64-r1`; for Debian read `debian-13-arm64-r1`.
+The steps are the same for both distributions. The examples use `debian-13-arm64-r1`; for Ubuntu, which you build yourself, read `ubuntu-26.04-arm64-r1`.
 
 | You need | Notes |
 | --- | --- |
@@ -14,21 +14,21 @@ The image contains no user, password or key. You add your own at first boot, so 
 
 ## 1. Import the image and keep it as a template
 
-Pick one way. Each ends with a stopped VM named `ubuntu-26.04-arm64-r1` in UTM. **Do not start it.** It is the template from which you make your VMs.
+Pick one way. Each ends with a stopped VM named `debian-13-arm64-r1` in UTM. **Do not start it.** It is the template from which you make your VMs.
 
-The [catalog](https://romancone.github.io/utm-recipes/) offers Download and Open in UTM for a base only while a published release matches its recipe exactly. When it offers neither, use Build yourself.
+The [catalog](https://romancone.github.io/utm-recipes/) offers Download and Open in UTM for Debian only, and only while a published release matches its recipe exactly. When it offers neither, and for Ubuntu always, use Build yourself.
 
 **Download.** Save the ZIP from the catalog, then check the file before you open it:
 
 ```bash
 cd ~/Downloads
-shasum -a 256 ubuntu-26.04-arm64-r1-utm.zip
+shasum -a 256 debian-13-arm64-r1-utm.zip
 ```
 
-Continue only if it prints the SHA-256 shown in the catalog. Then unpack it and double-click `ubuntu-26.04-arm64-r1.utm` to import it:
+Continue only if it prints the SHA-256 shown in the catalog. Then unpack it and double-click `debian-13-arm64-r1.utm` to import it:
 
 ```bash
-unzip ubuntu-26.04-arm64-r1-utm.zip
+unzip debian-13-arm64-r1-utm.zip
 ```
 
 **Open in UTM.** Use the button in the catalog. UTM downloads and imports the same file by itself. It does not check the SHA-256; use Download if you want that check.

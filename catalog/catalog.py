@@ -8,10 +8,10 @@
   catalog.py site <folder>         write the pages into <folder>; --assets <folder> reads a release from local files
   catalog.py upstream              report Ubuntu serials newer than the newest pinned one
 
-A base is identified by its path and its pins. A page offers Download and Open in UTM for an Ubuntu or a Debian base
-only if a public release with that exact name holds the archive and a public manifest that match those pins. A macOS
-base is built on the owner's Mac and is never offered as a download. Every base can be built with the installed
-utm-cli.
+A base is identified by its path and its pins. A page offers Download and Open in UTM for a Debian base only, and
+only if a public release with that exact name holds the archive and a public manifest that match those pins. An
+Ubuntu base and a macOS base are never offered as a download, whatever release exists under their name. Every base
+can be built with the installed utm-cli.
 
 Revision integrity has two phases, chosen by catalog/freeze.toml. Before the first official release nothing is frozen.
 Once `frozen = true` is in the tree or in <ref>, a revision and a source record that exist in <ref> may not change.
@@ -41,6 +41,14 @@ MAX_FILES = 3
 RAW = "https://raw.githubusercontent.com/romancone/utm-recipes"
 # The first utm-cli release that takes the commands the pages write (build --base, create --base <bundle>, workspace).
 CLI_VERSION = "0.5.0"
+# An environment starts a task that ends; utm-cli reports that as a successful start from 0.6.0 on, and as an
+# application that does not run before.
+ENVIRONMENT_CLI_VERSION = "0.6.0"
+# The first utm-cli that makes the check a recipe declares. Earlier versions run the same recipe without it.
+CHECK_CLI_VERSION = "0.7.0"
+# The systems whose release may be offered as a download. Every base can be built; a release of any other system is
+# never looked up, so it is never offered, whatever it holds.
+DOWNLOADS = ("debian",)
 CLI_INSTALL = "https://github.com/romancone/utm-cli#install"
 HEX40, HEX64, HEX128 = r"[0-9a-f]{40}", r"[0-9a-f]{64}", r"[0-9a-f]{128}"
 DIGESTS = {"sha256": HEX64, "sha512": HEX128}
@@ -233,7 +241,8 @@ function render() {
   $('digest').textContent = d ? d.sha256 : '';
   $('nodownload').textContent = !b || d ? '' : b.local_only
     ? b.id + ' is built on your own Mac and is not offered as a download. Build it with the command below; the create command then uses your build.'
-    : 'No verified download of ' + b.id + ' is published for the inputs this catalog pins. Build it on your Mac with the command below; the create command then uses your build.';
+    : b.downloadable ? 'No verified download of ' + b.id + ' is published for the inputs this catalog pins. Build it on your Mac with the command below; the create command then uses your build.'
+    : b.id + ' is not offered as a download. Build it on your Mac with the command below; the create command then uses your build.';
   $('build').textContent = p ? p.build : '';
   $('buildnote').textContent = !b ? '' : b.local_only
     ? 'The build installs macOS from Apple\'s restore image and pauses once for a step at the build machine: switching Screen Sharing on. Add --automate-consent to authorize utm-cli to do that step through UTM\'s input commands, or --no-screen-sharing to leave it out.'
@@ -395,6 +404,8 @@ def env_example(text, where):
 
 
 METADATA = "UTM_VAR_"
+# UTM_CHECK_<NAME>=/path: the request that shows the HTTP or HTTPS interface <NAME> works. Metadata like the interface.
+CHECK = "UTM_CHECK_"
 SCHEMES = ("http", "https", "ws", "wss", "tcp")
 
 
@@ -410,15 +421,27 @@ def interfaces(example, where):
         scheme, variable, path = m[1] or "http", m[2], m[3] or ""
         need(scheme in SCHEMES, f"{where}: {key}: the scheme {scheme} is not one of {', '.join(SCHEMES)}")
         need(scheme != "tcp" or not path, f"{where}: {key}: a tcp interface has no path")
-        need(not variable.startswith(METADATA) and variable in example, f"{where}: {key} refers to {{{variable}}}, which the file does not set")
+        need(not variable.startswith((METADATA, CHECK)) and variable in example, f"{where}: {key} refers to {{{variable}}}, which the file does not set")
         need(re.fullmatch(r"[1-9]\d{0,4}", example[variable]) and int(example[variable]) <= 65535, f"{where}: {key}: {variable}={example[variable]} is not a port")
         found.append({"name": key[len(METADATA):], "scheme": scheme, "port_variable": variable, "path": path, "default_port": int(example[variable])})
+    # One optional check per HTTP(S) interface: a path under the interface's own address, asked with a plain GET.
+    for key, value in example.items():
+        if not key.startswith(CHECK):
+            continue
+        mine = next((i for i in found if i["name"] == key[len(CHECK):]), None)
+        need(mine, f"{where}: {key} is a check of an interface that the file does not declare with {METADATA}{key[len(CHECK):]}")
+        need(mine["scheme"] in ("http", "https"), f"{where}: {key}: a check is an HTTP request, and the interface {mine['name']} is {mine['scheme']}")
+        need("?" not in mine["path"] and "#" not in mine["path"], f"{where}: {key}: the address of the interface {mine['name']} ends in a query or a fragment, and a check cannot be added to that")
+        need(value, f"{where}: {key} is empty; a check is a path that starts with /")
+        need("://" not in value and re.fullmatch(r"/(?!/)[^\s\\@#]*", value) and ".." not in value.split("?", 1)[0].split("/"),
+             f"{where}: {key}={value} is not a path under the interface's own address: it starts with one /, and names no other address, host or port")
+        mine["check"] = value
     return found
 
 
 def settings(example):
-    """The editable settings of an .env.example: everything except the interface metadata."""
-    return {k: v for k, v in example.items() if not k.startswith(METADATA)}
+    """The editable settings of an .env.example: everything except the interface metadata and its checks."""
+    return {k: v for k, v in example.items() if not k.startswith((METADATA, CHECK))}
 
 
 STARTED = {}  # the start tasks that were run, by task and values
@@ -658,7 +681,7 @@ class Repo:
                 shim = bool(re.search(r"(^|[;&|(]|\bexec)\s*utm-metal-shim\s+run\b", code, flags=re.M))
                 result.append({"os": "macos", "name": name, "release": release, "revision": m[2], "path": key, "files": sorted(found), "hashes": found, "pins": pins,
                                "settings": settings(example), "interfaces": declared, "runtime": PLATFORMS["macos"]["runtime"],
-                               "backends": ["metal-shim" if shim else "metal"],
+                               "backends": ["metal-shim" if shim else "metal"], "cli": ENVIRONMENT_CLI_VERSION,
                                "backend": "Metal with the base's capability shim" if shim else "Metal, without the capability shim"})
                 continue
             if name in MACOS_WORKBENCHES:
@@ -874,9 +897,10 @@ class Repo:
 
     def reference_base(self, app, bases, current, releases=None):
         """The one base an application revision is shown with by default: the first eligible base with a record of a
-        run of exactly these files on exactly its inputs, or else the first eligible base. The order of the catalog
-        decides, so the answer is the same on every run."""
-        mine = eligible(app, bases)
+        run of exactly these files on exactly its inputs, or else the first eligible base. A base whose system may
+        be offered as a download comes before one that is only built, so a reader lands where a download can be;
+        within each kind the order of the catalog decides. The answer is the same on every run."""
+        mine = sorted(eligible(app, bases), key=lambda b: b["os"] not in DOWNLOADS)
         need(mine, f"{app['path']}: no base of this catalog runs a {PLATFORMS[app['os']]['title']} application")
         for base in mine:
             if recorded(current, base, app, (releases or {}).get(base["id"])):
@@ -896,7 +920,11 @@ class Repo:
         else:
             inputs = {"restore_image": image, "build_toml": {**document, "pins": base["pins"]}}
         guide = f"apps/{app['os']}/{app['name']}/README.md"
-        create = ["utm-cli", "create", "<name>", "--catalog-commit", commit, "--base", base["id"], "--app", identifier(app)]
+        # The command names what exists: the base by its id only while its verified release is offered, which
+        # utm-cli then downloads; otherwise the bundle of the base the reader builds with `launch.build`.
+        local = ["--base", f"<folder>/{base['id']}.utm"]
+        offered = bool((releases or {}).get(base["id"]))
+        create = ["utm-cli", "create", "<name>", "--catalog-commit", commit, *(["--base", base["id"]] if offered else local), "--app", identifier(app)]
         return {
             "schema": 2,
             "catalog": {"repository": REPOSITORY, "commit": commit},
@@ -910,10 +938,10 @@ class Repo:
             },
             "reference_base": {"id": base["id"], "os": base["os"], "release": base["release"], "arch": "arm64", "revision": base["revision"],
                                "tested_with_this_application": tested, "build_inputs": inputs},
-            "cli": {"minimum_version": CLI_VERSION, "install": CLI_INSTALL},
+            "cli": {"minimum_version": app.get("cli", CLI_VERSION), "install": CLI_INSTALL},
             "launch": {"create": create, "start": ["utm-cli", "start", "<name>"], "override": ["--env", "KEY=VALUE"],
                        "build": ["utm-cli", "build", "--base", base["id"], "--catalog-commit", commit, "--output", "<folder>"],
-                       "base_built_locally": ["--base", f"<folder>/{base['id']}.utm"]},
+                       "base_built_locally": local},
         }
 
     def offers(self, app, bases, commit, current, releases):
@@ -929,7 +957,7 @@ class Repo:
             # Two kinds of evidence. For the download: a run of that build. For a base the reader builds from the
             # pinned inputs: a run on those inputs. Without a download they are the same.
             found.append({"id": base["id"], "title": title(base), **shown(release), "built": shown(None),
-                          "local_only": base["platform"] == "macos", "guide": blob + SYSTEMS[base["os"]]["guide"],
+                          "local_only": base["platform"] == "macos", "downloadable": base["os"] in DOWNLOADS, "guide": blob + SYSTEMS[base["os"]]["guide"],
                           "download": release and {"url": release["url"], "open": "utm://downloadVM?url=" + urllib.parse.quote(release["url"], safe=""), "file": release["file"],
                                                    "size": f"{release['size'] / 1e9:.1f} GB", "sha256": release["sha256"], "manifest": release["manifest"]}})
         return found
@@ -957,6 +985,9 @@ class Repo:
         files = "".join(f'<h3>{html.escape(name)}</h3><p>SHA-256 <code>{app["hashes"][name]}</code></p><pre>{html.escape((folder / name).read_text())}</pre>' for name in app["files"])
         inputs = "".join(f"<li><code>{html.escape(p)}</code></li>" for p in app["pins"])
         shared = " The same recipe serves Ubuntu and Debian; each base is tested on its own." if app["os"] == "linux" else ""
+        checks = [i for i in app["interfaces"] if "check" in i]
+        checked = "" if not checks else (" From utm-cli " + CHECK_CLI_VERSION + " on, <code>start</code> also asks " + " and ".join(f'<code>{html.escape(i["path"] + i["check"])}</code>' for i in checks)
+                                         + " and reports " + ("that interface" if len(checks) == 1 else "those interfaces") + " as verified when the answer is a success; an earlier version starts the same VM without that check.")
         embedded = json.dumps(data).replace("</", "<\\/")  # outside the f-string: Python 3.11 allows no backslash inside one
         body = f"""
 <p><a href="../../../../">All virtual machines and applications</a></p>
@@ -995,7 +1026,7 @@ class Repo:
 <p id="overrides"></p>
 <p id="secrets" role="status"></p>
 <ul id="addresses"></ul>
-<p>Needs utm-cli {CLI_VERSION} or later: {link(CLI_INSTALL, "install utm-cli")}. The first command makes the VM; only if that succeeds does the second start it, let the application fetch what it needs and print the addresses. A name that is already taken stops the line at the first command. The disk belongs to the VM: removing or replacing the VM deletes it, downloaded models included.</p>
+<p>Needs utm-cli {app.get("cli", CLI_VERSION)} or later: {link(CLI_INSTALL, "install utm-cli")}.{checked} The first command makes the VM; only if that succeeds does the second start it, let the application fetch what it needs and print the addresses. A name that is already taken stops the line at the first command. The disk belongs to the VM: removing or replacing the VM deletes it, downloaded models included.</p>
 <h2>Recipe</h2>
 <p>Catalog commit <code>{commit}</code>, path <code>{html.escape(app["path"])}</code>, run by {html.escape(app["runtime"])}.</p>
 {files}
@@ -1018,7 +1049,7 @@ class Repo:
         current, _ = self.tested(bases, apps)
         commit, problems, releases = self.git("rev-parse", "HEAD").strip(), [], {}
         for base in bases:
-            if base["platform"] == "linux":  # a macOS base is never looked up: it has no release
+            if base["os"] in DOWNLOADS:  # no other base is looked up: a release of it, matching or not, is never offered
                 release, problem = self.release(base, assets_of(base["id"]))
                 problems += [problem] if problem else []
                 if release:
@@ -1042,7 +1073,7 @@ class Repo:
 
     def base_section(self, base, apps, commit, current, release):
         """One base on the first page: its pins, the command that builds it, what was tested on it and, for a Linux
-        base with a verified release, its download. A macOS base has local instructions only."""
+        base that may be downloaded and has a verified release, its download. Every other base has local instructions only."""
         blob = f"{REPOSITORY}/blob/{commit}/"
         rules, source, document, tag = SYSTEMS[base["os"]], base["source"], base["input"], base["id"]
         digest, results = rules["digest"], self.root / f"docs/results/{tag}.md"
@@ -1062,8 +1093,10 @@ class Repo:
                         f'<p>If nothing happens, or to check the file first: download {link(release["url"], release["file"])} ({release["size"] / 1e9:.1f} GB), '
                         f'unpack it and double-click the VM inside. Its SHA-256 is <code>{release["sha256"]}</code>. '
                         f'See also the {link(release["manifest"], "release manifest")}.</p>']
-            else:
+            elif base["os"] in DOWNLOADS:
                 out.append("<p>No verified download of this revision is published for these inputs. You can build it yourself with the command below.</p>")
+            else:
+                out.append("<p>This VM is not offered as a download. Build it yourself with the command below.</p>")
             rows = [(f'{rules["title"]} image', f'{link(source["url"], ("serial " if base["os"] == "ubuntu" else "build ") + source["build"])}, '
                                                 f'SHA-{digest[3:]} <code>{source[digest]}</code>')]
             build = ""
