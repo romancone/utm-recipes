@@ -61,7 +61,7 @@ Ubuntu and Debian share the Linux applications. On a Linux application's page yo
 
 Every VM can open JupyterLab in the browser of the Mac: see [the workspace guide](docs/workspace.md).
 
-What was tested, and with which versions, is in [the results of the r1 bases on 2026-12-29](docs/results/r1-bases-2026-12-29.md) for Ubuntu, Debian and macOS. Earlier results for [Ubuntu](docs/results/ubuntu-26.04-arm64-r1.md) and [macOS](docs/results/macos-27-arm64-r1.md) describe the earlier builds they name. A base or a recipe that has changed since a run is untested until it is run again, and the catalog says so.
+What was tested, and with which versions, is in the results of the r1 bases: [2027-01-02](docs/results/r1-bases-2027-01-02.md) for the recipes as they are now, with [2026-12-29](docs/results/r1-bases-2026-12-29.md) for the bases and the workspace and [2026-12-31](docs/results/r1-bases-2026-12-31.md) for Stable Diffusion. Earlier results for [Ubuntu](docs/results/ubuntu-26.04-arm64-r1.md) and [macOS](docs/results/macos-27-arm64-r1.md) describe the earlier builds they name. A base or a recipe that has changed since a run is untested until it is run again, and the catalog says so.
 
 ## For contributors
 

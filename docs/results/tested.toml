@@ -283,3 +283,109 @@ archive_sha256 = "9c8a208697ae2474675ad34e92f8093f1d5030a82a50d88419e236f78a201b
 [tested.application_files]
 ".env.example" = "7221782ca57ee45099149ad79893a5cd9d4316a7be9c58c1e1668100d44d063a"
 "compose.yaml" = "5dee3739de0684dcf38f1c6c4899dba5a7bb5b22ed7f1deae0bbf259a817fec9"
+
+# Runs of 2027-01-01 and 2027-01-02 on the bases built on 2026-12-29, after each of these recipes gained its API
+# check (UTM_CHECK_API=/models in .env.example), with the utm-cli that makes the check. The records above of the
+# same applications name the files as they were before and stay as the records of those runs.
+
+[[tested]]
+base = "debian-13-arm64-r1"
+application = "llama.cpp/b13499-r2"
+runtime = "Docker Compose"
+backend = "vulkan-venus"
+evidence = "docs/results/r1-bases-2027-01-02.md"
+
+[tested.base_inputs]
+source_sha512 = "659b0c994ed75fc74aeeb1b199b25c584caac2128726546343165e9b5bf5598f838cd6ed72c0a8114498722b796bb5cb3b39fce2a7c435f7f431b3ba03b10a9d"
+cloud_init_sha256 = "d16ae38647a583d044fe76ab9fa59ffba220508317c2f43fbd653c845a2ca145"
+builder_commit = "512832b11965bb9b85f145b61bb96dae2a81df38"
+archive_sha256 = "e1eb05d2700047eeaba5fba87bddffd5d0c3f2e82d8dcf529152afc9271ce004"
+
+[tested.application_files]
+".env.example" = "bcd7da88f7cec2a09b520709ee084096964abb8bf68166a1ffa16ee2cf846390"
+"compose.yaml" = "65cfa78aa7161f70800f7edcf049fd1ba75158c10409dc29fba9725a45c32d2d"
+
+[[tested]]
+base = "ubuntu-26.04-arm64-r1"
+application = "llama.cpp/b13499-r2"
+runtime = "Docker Compose"
+backend = "vulkan-venus"
+evidence = "docs/results/r1-bases-2027-01-02.md"
+
+[tested.base_inputs]
+source_sha256 = "7fd0f52ad740e2ab1b174b3019eded655ed9334a5815098eb0e8c0056b9ee950"
+cloud_init_sha256 = "7e7d0c5562905d9a832f73b28709a94484d561c4ec2eeb950166abb1703d8314"
+builder_commit = "512832b11965bb9b85f145b61bb96dae2a81df38"
+archive_sha256 = "9c8a208697ae2474675ad34e92f8093f1d5030a82a50d88419e236f78a201b07"
+
+[tested.application_files]
+".env.example" = "bcd7da88f7cec2a09b520709ee084096964abb8bf68166a1ffa16ee2cf846390"
+"compose.yaml" = "65cfa78aa7161f70800f7edcf049fd1ba75158c10409dc29fba9725a45c32d2d"
+
+[[tested]]
+base = "debian-13-arm64-r1"
+application = "stable-diffusion/5.3.1-r1"
+runtime = "Docker Compose"
+backend = "vulkan-venus"
+evidence = "docs/results/r1-bases-2027-01-02.md"
+
+[tested.base_inputs]
+source_sha512 = "659b0c994ed75fc74aeeb1b199b25c584caac2128726546343165e9b5bf5598f838cd6ed72c0a8114498722b796bb5cb3b39fce2a7c435f7f431b3ba03b10a9d"
+cloud_init_sha256 = "d16ae38647a583d044fe76ab9fa59ffba220508317c2f43fbd653c845a2ca145"
+builder_commit = "512832b11965bb9b85f145b61bb96dae2a81df38"
+archive_sha256 = "e1eb05d2700047eeaba5fba87bddffd5d0c3f2e82d8dcf529152afc9271ce004"
+
+[tested.application_files]
+".env.example" = "d6c6c1573edfa244116ca9a3b405850ec4769c782502c1996b141107cdeb40da"
+"compose.yaml" = "5dee3739de0684dcf38f1c6c4899dba5a7bb5b22ed7f1deae0bbf259a817fec9"
+
+[[tested]]
+base = "ubuntu-26.04-arm64-r1"
+application = "stable-diffusion/5.3.1-r1"
+runtime = "Docker Compose"
+backend = "vulkan-venus"
+evidence = "docs/results/r1-bases-2027-01-02.md"
+
+[tested.base_inputs]
+source_sha256 = "7fd0f52ad740e2ab1b174b3019eded655ed9334a5815098eb0e8c0056b9ee950"
+cloud_init_sha256 = "7e7d0c5562905d9a832f73b28709a94484d561c4ec2eeb950166abb1703d8314"
+builder_commit = "512832b11965bb9b85f145b61bb96dae2a81df38"
+archive_sha256 = "9c8a208697ae2474675ad34e92f8093f1d5030a82a50d88419e236f78a201b07"
+
+[tested.application_files]
+".env.example" = "d6c6c1573edfa244116ca9a3b405850ec4769c782502c1996b141107cdeb40da"
+"compose.yaml" = "5dee3739de0684dcf38f1c6c4899dba5a7bb5b22ed7f1deae0bbf259a817fec9"
+
+[[tested]]
+base = "macos-27-arm64-r1"
+application = "llama.cpp/b13526-r2"
+runtime = "mise"
+backend = "metal-shim"
+evidence = "docs/results/r1-bases-2027-01-02.md"
+
+[tested.base_inputs]
+restore_build = "26C62"
+restore_sha256 = "4a7db30fe135832b8955753c21722894324640f6cf772a5cb7522cda31d9cb87"
+build_config_sha256 = "164968c2a828bbaf019f41af56e78bd93f2ca1e2f2d0f6e39f54d3ea17e57e13"
+builder_commit = "512832b11965bb9b85f145b61bb96dae2a81df38"
+
+[tested.application_files]
+".env.example" = "837458d17ffcdfab7171e35f9354609ce4c343b2cb9728fdc4d7d090f181d2bc"
+"mise.toml" = "c2013ec8489aa111a313b68f6e1eeefdccbd0c685b7324c630bd1b4ba7a00274"
+
+[[tested]]
+base = "macos-27-arm64-r1"
+application = "mlx-lm/0.32.2-r2"
+runtime = "mise"
+backend = "metal"
+evidence = "docs/results/r1-bases-2027-01-02.md"
+
+[tested.base_inputs]
+restore_build = "26C62"
+restore_sha256 = "4a7db30fe135832b8955753c21722894324640f6cf772a5cb7522cda31d9cb87"
+build_config_sha256 = "164968c2a828bbaf019f41af56e78bd93f2ca1e2f2d0f6e39f54d3ea17e57e13"
+builder_commit = "512832b11965bb9b85f145b61bb96dae2a81df38"
+
+[tested.application_files]
+".env.example" = "da0d7763f847d4e5d964541f0dde35e1d80234f81f0df812d821e75c755ba6e3"
+"mise.toml" = "38a0615520c177157034b6568997f6f524e9e0b27297fc34afba3661cc4a62c4"
