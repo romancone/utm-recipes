@@ -121,7 +121,13 @@ curl -s http://127.0.0.1:8080/v1/chat/completions -H 'Content-Type: application/
 
 The health check answers once the image is pulled and the model is downloaded and loaded.
 
-**Your own file.** On the Mac, copy the model into the VM:
+**Your own file**, instead of the default model. If the server above is running, stop it first, because both use the same port; the downloaded model stays in its volume:
+
+```bash
+docker compose --profile download down
+```
+
+On the Mac, copy the model into the VM:
 
 ```bash
 scp -i ~/my-vm/key -P 2222 your-model.gguf vmuser@127.0.0.1:

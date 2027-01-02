@@ -431,6 +431,7 @@ def interfaces(example, where):
         mine = next((i for i in found if i["name"] == key[len(CHECK):]), None)
         need(mine, f"{where}: {key} is a check of an interface that the file does not declare with {METADATA}{key[len(CHECK):]}")
         need(mine["scheme"] in ("http", "https"), f"{where}: {key}: a check is an HTTP request, and the interface {mine['name']} is {mine['scheme']}")
+        need("?" not in mine["path"] and "#" not in mine["path"], f"{where}: {key}: the address of the interface {mine['name']} ends in a query or a fragment, and a check cannot be added to that")
         need(value, f"{where}: {key} is empty; a check is a path that starts with /")
         need("://" not in value and re.fullmatch(r"/(?!/)[^\s\\@#]*", value) and ".." not in value.split("?", 1)[0].split("/"),
              f"{where}: {key}={value} is not a path under the interface's own address: it starts with one /, and names no other address, host or port")

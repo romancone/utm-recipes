@@ -12,6 +12,7 @@ This page belongs to the VM image `debian-13-arm64-r1-utm.zip`, built on 2026-12
 | Added packages | from Debian's `main` archive for trixie, and the kernel from `trixie-backports/main`, installed by the recipe's `cloud-init.yaml` |
 | Kernel | `linux-image-7.3.8+deb13-arm64` 7.3.8-1~bpo13+1 from `trixie-backports/main`, not the kernel of the stable release |
 | Workspace | JupyterLab 4.7.0 and its Python packages from PyPI, in an environment of their own on Debian's Python 3.13.5; installed and switched off |
+| Workspace helper and service | two small files that the builder writes into the image: the command `utm-workspace` and the unit `utm-workspace@.service`. They are part of [utm-cli](https://github.com/romancone/utm-cli) at commit [`512832b`](https://github.com/romancone/utm-cli/tree/512832b11965bb9b85f145b61bb96dae2a81df38/Sources/UTMCore/Resources/linux), under the Apache License 2.0 |
 | Not in the image | no user, password or key; no container image; no model. The recipe adds packages from `main` and `trixie-backports/main` only |
 
 The image holds 401 Debian binary packages, built from 263 source packages, and 90 Python packages. All of them are listed below with their exact versions, as the build recorded them.
@@ -31,7 +32,9 @@ The complete corresponding source of every Debian package in the image is publis
 
 With Debian's own tools, `apt-get source <package>=<version>` fetches the same source from an archive that still carries that version.
 
-The packages were not modified. The image differs from a Debian installation only by what the recipe's `cloud-init.yaml` does: it installs packages, writes configuration and switches services on or off.
+The packages were not modified. The image differs from a Debian installation only by what the recipe's `cloud-init.yaml` does, which installs packages, writes configuration and switches services on or off, and by the builder's two workspace files named above.
+
+Two kernels are installed: the one the image runs, from backports, and the one of the cloud image. Each comes as a signed package, whose own source package holds only the signatures; the kernel source itself is the source package `linux` in the same version. Both are in the table: `linux` 7.3.8-1~bpo13+1 and `linux` 6.12.122-1.
 
 ### Debian source packages
 
@@ -182,6 +185,7 @@ The packages were not modified. The image differs from a Debian installation onl
 | [libxshmfence 1.3.3-1](https://snapshot.debian.org/package/libxshmfence/1.3.3-1/) | `libxshmfence1` 1.3.3-1 |
 | [libyaml 0.2.5-2](https://snapshot.debian.org/package/libyaml/0.2.5-2/) | `libyaml-0-2` 0.2.5-2 |
 | [libzstd 1.5.7+dfsg-1+deb13u1](https://snapshot.debian.org/package/libzstd/1.5.7%2Bdfsg-1%2Bdeb13u1/) | `libzstd1` 1.5.7+dfsg-1+deb13u1, `zstd` 1.5.7+dfsg-1+deb13u1 |
+| [linux 6.12.122-1](https://snapshot.debian.org/package/linux/6.12.122-1/) | the source of the kernel in `linux-image-6.12.122+deb13-arm64` 6.12.122-1, whose signed package is listed under `linux-signed-arm64` |
 | [linux 7.3.8-1~bpo13+1](https://snapshot.debian.org/package/linux/7.3.8-1~bpo13%2B1/) | `linux-base-7.3.8+deb13-arm64` 7.3.8-1~bpo13+1, `linux-modules-7.3.8+deb13-arm64` 7.3.8-1~bpo13+1 |
 | [linux-base 4.17~bpo13+1](https://snapshot.debian.org/package/linux-base/4.17~bpo13%2B1/) | `linux-base` 4.17~bpo13+1, `linux-sysctl-defaults` 4.17~bpo13+1 |
 | [linux-signed-arm64 6.12.122+1](https://snapshot.debian.org/package/linux-signed-arm64/6.12.122%2B1/) | `linux-image-6.12.122+deb13-arm64` 6.12.122-1 |

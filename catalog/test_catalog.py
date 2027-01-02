@@ -645,6 +645,8 @@ class ReadyToUse(Copy):
                                     ("UTM_CHECK_API", "https://example.org/", "not a path under"), ("UTM_CHECK_API", "//example.org/models", "not a path under"), ("UTM_CHECK_API", "/@example.org", "not a path under"),
                                     ("UTM_CHECK_API", "/../admin", "not a path under"), ("UTM_CHECK_API", "/a b", "not a path under"), ("UTM_CHECK_API", "/x#y", "not a path under"), ("UTM_CHECK_", "/x", "does not declare")):
             self.fails(message, c.interfaces, {**ok, key: value}, "x")
+        for address in ("{P}/v1?x=1", "{P}/v1#top"):
+            self.fails("ends in a query or a fragment", c.interfaces, {**ok, "UTM_VAR_API": address, "UTM_CHECK_API": "/models"}, "x")
         self.fails("each key once", c.env_example, "P=1\nUTM_VAR_API={P}/v1\nUTM_CHECK_API=/models\nUTM_CHECK_API=/health\n", "x")
         # Metadata: no setting of the page or the export, no variable a Compose file or a start task must read, and nothing in a command.
         self.assertEqual(c.settings({**ok, "UTM_CHECK_API": "/models"}), {"P": "8080"})

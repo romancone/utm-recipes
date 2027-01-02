@@ -65,9 +65,11 @@ In a clean checkout of the reviewed commit on `main`. `gh auth status` must show
 git tag "$TAG" && git push origin "refs/tags/$TAG"
 git ls-remote origin "refs/tags/$TAG"
 gh release create "$TAG" --repo romancone/utm-recipes --verify-tag --draft --title "$TAG" \
-  --notes "$TAG for stock UTM. Start with the README." \
+  --notes-file "$OUT/notes.md" \
   "$OUT/release/$TAG-utm.zip" "$OUT/release/$TAG.manifest.json"
 ```
+
+`$OUT/notes.md` holds the release notes. Write them first: what the image is, the statement that it is not an official Debian image, the SHA-256 of both files, and the link to the page of [sources and notices](#sources-and-notices) at the tagged commit, `https://github.com/romancone/utm-recipes/blob/<commit>/docs/sources/$TAG.md`.
 
 `git ls-remote` must print the reviewed commit. A draft is not public. Download both files again and compare each with the local file and with the digest GitHub reports for it:
 
