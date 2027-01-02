@@ -7,7 +7,6 @@ It is the unmodified `mlx-lm` package from PyPI, installed by the base's uv into
 | Revision | Model | Starts with the defaults |
 | --- | --- | --- |
 | `0.32.2-r2` | MLX LM downloads a default model on first start; your own model folder is an option | Yes |
-| `0.32.2-r1` | your own MLX model folder, copied into the VM | No, `MODEL_PATH` must name your folder |
 
 The pages of the [catalog](https://romancone.github.io/utm-recipes/) show each revision in full and write the command for it. The macOS base is built on your own Mac: see [Build the macOS image](../../../docs/build-macos.md).
 
@@ -26,9 +25,17 @@ MLX works on stock Metal in the VM, so the capability shim is off by default (`M
 
 **`0.32.2-r2`, default.** `MODEL` is a Hugging Face repository of a model in MLX format. MLX LM downloads it on first start into its cache in the VM (`~/.cache/huggingface`) and reads it from there afterwards. The default is `mlx-community/Qwen3.5-2B-4bit`: Qwen3.5-2B in 4-bit MLX format, published under Apache-2.0. MLX LM takes the repository's current files; it has no setting for one commit of a repository, so this default is not pinned to exact bytes. To use another model, set `MODEL` to another repository. The cache is on the VM's disk: a new VM downloads the model again.
 
-**Your own folder.** Set `MODEL_PATH` to a model folder in the VM (`config.json`, tokenizer files and weights), in `0.32.2-r2` or `0.32.2-r1`; nothing is downloaded then.
+**Your own folder.** Set `MODEL_PATH` to a model folder in the VM (`config.json`, tokenizer files and weights); nothing is downloaded then.
 
-Copy the folder into the VM with `scp -r`, as shown under "By hand" below, for example to `/Users/vmuser/models/model`.
+Copy the folder's files into the VM before the application starts, for example to `/Users/vmuser/models/model`:
+
+```sh
+utm-cli create mlx --base macos-27-arm64-r1 --app mlx-lm/0.32.2-r2 --env MODEL_PATH=/Users/vmuser/models/model
+utm-cli start mlx --no-app
+utm-cli ssh mlx 'mkdir -p models/model'
+for f in ~/Downloads/model/*; do utm-cli put mlx "$f" "models/model/$(basename "$f")"; done
+utm-cli start mlx
+```
 
 A `MODEL_PATH` without a `config.json`, and no model at all, each stop the start with a message.
 
@@ -72,7 +79,7 @@ The server listens on the VM's loopback address only and has no authentication. 
 API        http://127.0.0.1:8080/v1  verified: answers (HTTP 200 at the recipe's check /v1/models)
 ```
 
-`verified` means a request succeeded that succeeds only on a working interface. `/v1` is the base address for clients, and the server answers 404 to a plain request there whether or not a model is loaded, so revision `0.32.2-r2` declares the request that shows the API works: `UTM_CHECK_API=/models` in its `.env.example`. The `r1` revision declares no interface and no check: utm-cli forwards and checks nothing for it. utm-cli 0.7.0 or later asks `/v1/models` at `start`, `status`, `restart` and `replace`, with nothing for you to type, and the address for clients stays `/v1`. An earlier utm-cli runs the same recipe without that check and reports the API as `reachable: not verified`. `utm-cli replace` therefore needs 0.7.0 or later for this recipe.
+`verified` means a request succeeded that succeeds only on a working interface. `/v1` is the base address for clients, and the server answers 404 to a plain request there whether or not a model is loaded, so revision `0.32.2-r2` declares the request that shows the API works: `UTM_CHECK_API=/models` in its `.env.example`. utm-cli 0.7.0 or later asks `/v1/models` at `start`, `status`, `restart` and `replace`, with nothing for you to type, and the address for clients stays `/v1`. An earlier utm-cli runs the same recipe without that check and reports the API as `reachable: not verified`. `utm-cli replace` therefore needs 0.7.0 or later for this recipe.
 
 `/v1/models` answers 200 once the server serves; MLX LM loads the model only when it is first asked, so the check does not show that the model is there. `utm-cli replace` keeps a new VM only when every interface is verified. A request that returns text, as below, is still the only proof that the model answers; utm-cli never sends one as a check.
 
@@ -87,26 +94,21 @@ The answer is JSON with the text in `choices[0].message.content` and the token c
 
 ## By hand, without `create --app`
 
-For a VM made with `utm-cli copy create`, as in [Build the macOS image](../../../docs/build-macos.md), with your own model and revision `0.32.2-r1`.
+For a VM made without an application: `utm-cli create my-mac --base <your macOS base>` and `utm-cli start my-mac`, as in [Build the macOS image](../../../docs/build-macos.md).
 
-Copy the recipe and your model into the VM. `copy list` shows the VM's address in its last column; the VM's key is in `~/utm-data/instances/my-mac`:
-
-```bash
-vm=$(utm-cli/.build/release/utm-cli copy list | awk -F'\t' '$1 == "my-mac" {print $5}')
-to_vm() { scp -r -i ~/utm-data/instances/my-mac/key -o IdentitiesOnly=yes -o UserKnownHostsFile=~/utm-data/instances/my-mac/known_hosts "$@"; }
-utm-cli/.build/release/utm-cli copy ssh my-mac 'mkdir -p ~/models'
-to_vm utm-recipes/apps/macos/mlx-lm/0.32.2-r1 "vmuser@${vm}:mlx-lm"
-to_vm ~/Downloads/model "vmuser@${vm}:models/"
-```
-
-In the VM (`utm-cli copy ssh my-mac`), write your settings and select the application:
+In the VM (`utm-cli ssh my-mac`), fetch the recipe, write your settings and select the application:
 
 ```bash
-cp ~/mlx-lm/.env.example ~/mlx-lm.env
-nano ~/mlx-lm.env        # set MODEL_PATH; change only the lines you need
+mkdir -p ~/mlx-lm && cd ~/mlx-lm
+R=https://raw.githubusercontent.com/romancone/utm-recipes/main/apps/macos/mlx-lm/0.32.2-r2
+curl -fsSL "$R/mise.toml" -o mise.toml
+curl -fsSL "$R/.env.example" -o .env.example
+cp .env.example ~/mlx-lm.env
 utm-app-select ~/mlx-lm --env-file ~/mlx-lm.env
 tail -f ~/Library/Logs/utm-base-app.log
 ```
+
+With the defaults the application downloads the default model. To use a model folder of your own, copy its files into the VM with `utm-cli put my-mac <file> models/model/<file>`, one file at a time, and set `MODEL_PATH` in that file. Change only the lines you need.
 
 `utm-app-select` installs the pinned application, starts it and starts it again at every login of the VM. To change a setting, edit that line of your file and run `utm-app-select` again; the other values stay as they are. Then, in the VM:
 
@@ -117,7 +119,7 @@ curl -s http://127.0.0.1:8080/v1/chat/completions -H 'Content-Type: application/
 
 Only one application runs in a VM at a time.
 
-The checks under "Check that it works" apply to this VM too: run the `curl` request and the `grep` in the VM itself, through `utm-cli copy ssh my-mac`, where the examples say `utm-cli ssh mlx`. This VM has no forward to the Mac; restart it with `utm-cli copy stop my-mac` and `utm-cli copy start my-mac`.
+The checks under "Check that it works" apply to this VM too: run the `curl` request and the `grep` in the VM itself, through `utm-cli ssh my-mac`, where the examples say `utm-cli ssh mlx`. This VM has no forward to the Mac; restart it with `utm-cli restart my-mac`.
 
 ## Notebooks
 

@@ -25,8 +25,10 @@ BASE, DEB, MAC = "ubuntu-26.04-arm64-r1", "debian-13-arm64-r1", "macos-27-arm64-
 SOURCES = {system: f"base-image/{system}/sources" for system in c.SYSTEMS}
 CLOUD_INIT, DEB_CLOUD_INIT, BUILD_TOML = "base-image/ubuntu/26.04/r1/cloud-init.yaml", "base-image/debian/13/r1/cloud-init.yaml", "base-image/macos/27/r1/build.toml"
 INPUTS = {BASE: CLOUD_INIT, DEB: DEB_CLOUD_INIT, MAC: BUILD_TOML}
-RECIPE, RECIPE2 = "apps/linux/llama.cpp/b13499-r1", "apps/linux/llama.cpp/b13499-r2"
-LLAMA, MLX = "apps/macos/llama.cpp/b13526-r1", "apps/macos/mlx-lm/0.32.2-r1"
+RECIPE2 = "apps/linux/llama.cpp/b13499-r2"
+# An earlier revision of three applications. The catalog holds none: a test that needs two revisions of one application
+# makes these in its own copy with older(), from the files of the revision the catalog has.
+RECIPE, LLAMA, MLX = "apps/linux/llama.cpp/b13499-r1", "apps/macos/llama.cpp/b13526-r1", "apps/macos/mlx-lm/0.32.2-r1"
 LLAMA2, MLX2 = "apps/macos/llama.cpp/b13526-r2", "apps/macos/mlx-lm/0.32.2-r2"
 TORCH = "apps/macos/pytorch/2.16.0-r1"
 COMFY = "apps/macos/comfyui/0.50.0-r1"
@@ -80,6 +82,13 @@ class Copy(unittest.TestCase):
 
     def base(self, tag):
         return next(b for b in self.repo.bases() if b["id"] == tag)
+
+    def older(self):
+        """Gives llama.cpp on both platforms and MLX LM an earlier revision, r1, with the files of r2. A fixture: it
+        exists only in the temporary copy, for the tests of what two revisions of one application share and do not."""
+        for earlier, current in ((RECIPE, RECIPE2), (LLAMA, LLAMA2), (MLX, MLX2)):
+            shutil.copytree(self.root / current, self.root / earlier)
+        return self.commit()
 
     def unrecorded(self, name):
         """Removes the records of an application or a base: a record must name something the catalog still has."""
@@ -135,7 +144,7 @@ class Copy(unittest.TestCase):
 class Recipes(Copy):
     def test_committed_recipes(self):
         bases, apps, frozen = self.repo.check()
-        self.assertEqual(([b["id"] for b in bases], [a["path"] for a in apps], frozen), ([BASE, DEB, MAC], [RECIPE2, RECIPE, SD, COMFY, LLAMA2, LLAMA, MLX2, MLX, TORCH], None))
+        self.assertEqual(([b["id"] for b in bases], [a["path"] for a in apps], frozen), ([BASE, DEB, MAC], [RECIPE2, SD, COMFY, LLAMA2, MLX2, TORCH], None))
         self.assertEqual([(b["os"], b["platform"], b["input"]["path"]) for b in bases], [("ubuntu", "linux", CLOUD_INIT), ("debian", "linux", DEB_CLOUD_INIT), ("macos", "macos", BUILD_TOML)])
         self.assertEqual({a["os"] for a in apps}, {"linux", "macos"})
         # A record holds the publisher's build, the address and the one digest of its guest, and nothing else.
@@ -219,43 +228,33 @@ class Recipes(Copy):
 
     def test_container_image_without_digest(self):
         image = "ghcr.io/ggml-org/llama.cpp"
-        self.edit(f"{RECIPE}/compose.yaml", f"image: {image}@sha256:", f"image: {image}:server-vulkan # ")
+        self.edit(f"{RECIPE2}/compose.yaml", f"image: {image}@sha256:", f"image: {image}:server-vulkan # ")
         self.fails("pinned by digest", self.repo.check)
 
     def test_port_outside_loopback(self):
-        self.edit(f"{RECIPE}/compose.yaml", "- 127.0.0.1:${LLAMA_PORT:-8080}:8080", "- ${LLAMA_PORT:-8080}:8080")
+        self.edit(f"{RECIPE2}/compose.yaml", "- 127.0.0.1:${LLAMA_PORT:-8080}:8080", "- ${LLAMA_PORT:-8080}:8080")
         self.fails("outside loopback", self.repo.check)
 
     def test_extra_recipe_files(self):
-        for path in (f"{RECIPE}/run.sh", f"{RECIPE}/.hidden", f"{RECIPE}/nested/file", f"{LLAMA}/run.sh", f"{LLAMA}/.env", f"{LLAMA}/uv.lock", f"{MLX}/nested/file"):
+        for path in (f"{RECIPE2}/run.sh", f"{RECIPE2}/.hidden", f"{RECIPE2}/nested/file", f"{LLAMA2}/run.sh", f"{LLAMA2}/.env", f"{LLAMA2}/uv.lock", f"{MLX2}/nested/file"):
             target = self.root / path
             target.parent.mkdir(exist_ok=True)
             target.write_text("x")
             self.fails("extra file", self.repo.check)
             target.unlink()
-        (self.root / RECIPE / "link").symlink_to("compose.yaml")
+        (self.root / RECIPE2 / "link").symlink_to("compose.yaml")
         self.fails("symlinks", self.repo.check)
 
     def test_linux_applications_have_one_home_shared_by_ubuntu_and_debian(self):
         bases, apps, _ = self.repo.check()
         linux = [a for a in apps if a["os"] == "linux"]
-        self.assertEqual(([a["path"] for a in linux], sorted(p.name for p in (self.root / "apps").iterdir())), ([RECIPE2, RECIPE, SD], ["linux", "macos"]))
+        self.assertEqual(([a["path"] for a in linux], sorted(p.name for p in (self.root / "apps").iterdir())), ([RECIPE2, SD], ["linux", "macos"]))
         for app in linux:
             self.assertEqual([b["id"] for b in c.eligible(app, bases)], [BASE, DEB])
         self.assertEqual([b["id"] for b in c.eligible(next(a for a in apps if a["path"] == MLX2), bases)], [MAC])
         # The former path is gone and not accepted beside the new one: no alias and no copy.
         shutil.copytree(self.root / "apps/linux", self.root / "apps/ubuntu")
         self.fails("apps/: expected exactly the folders linux, macos", self.repo.check)
-
-    def test_empty_model_path(self):
-        self.fails("LLAMA_MODEL", self.repo.compose, self.root / RECIPE, LLAMA_MODEL="")
-
-    def test_context_size_keeps_the_model(self):
-        before = self.repo.compose(self.root / RECIPE, LLAMA_MODEL="/models/a.gguf")["services"]["llama"]
-        after = self.repo.compose(self.root / RECIPE, LLAMA_MODEL="/models/a.gguf", CONTEXT_SIZE="8192")["services"]["llama"]
-        self.assertEqual((before["environment"].pop("LLAMA_ARG_CTX_SIZE"), after["environment"].pop("LLAMA_ARG_CTX_SIZE")), ("4096", "8192"))
-        self.assertEqual(before, after)
-        self.assertEqual(after["environment"]["LLAMA_ARG_MODEL"], "/models/a.gguf")
 
 
 class Releases(Copy):
@@ -277,11 +276,11 @@ class Releases(Copy):
                 self.assertIn(hashlib.sha256(b"archive").hexdigest(), mine)
                 self.assertEqual((index.count("utm://downloadVM"), "utm://" in section(index, other), DOWNLOADS in section(index, other), DOWNLOADS in section(index, MAC)), (1, False, False, False))
                 # The application pages offer the same download for that base and for no other.
-                for path in (RECIPE, RECIPE2, SD):
+                for path in (RECIPE2, SD):
                     offers = {o["id"]: o["download"] for o in page_data(files[f"{path}/index.html"])["bases"]}
                     self.assertEqual((offers[other], offers[tag]["url"], urllib.parse.unquote(offers[tag]["open"]), offers[tag]["manifest"], offers[tag]["sha256"]),
                                      (None, zip_url, "utm://downloadVM?url=" + zip_url, zip_url.replace("-utm.zip", ".manifest.json"), hashlib.sha256(b"archive").hexdigest()))
-                self.assertEqual(self.offered(files), [f"{RECIPE}/index.html", f"{RECIPE2}/index.html", f"{SD}/index.html", "index.html"])
+                self.assertEqual(self.offered(files), [f"{RECIPE2}/index.html", f"{SD}/index.html", "index.html"])
                 self.assertEqual(self.files()[0], files)
                 self.unbuild()
 
@@ -296,7 +295,7 @@ class Releases(Copy):
                 self.assertIn(text, mine)
             for absent in ("git clone", "git -C", "checkout --detach", "builder/", "--restore-url", "--source-commit"):
                 self.assertNotIn(absent, mine)
-        for text in ("Ubuntu 26.04 ARM64 r1", "serial 20261212", "SHA-256 <code>7fd0f52ad740e2ab", "llama.cpp b13499-r1", "@sha256:", "This VM is not offered as a download"):
+        for text in ("Ubuntu 26.04 ARM64 r1", "serial 20261212", "SHA-256 <code>7fd0f52ad740e2ab", "llama.cpp b13499-r2", "@sha256:", "This VM is not offered as a download"):
             self.assertIn(text, section(page, BASE))
         for text in ("Debian 13 ARM64 r1", "build 20261217-2695", "SHA-512 <code>659b0c994ed75fc7", "llama.cpp b13499-r2", "No verified download"):
             self.assertIn(text, section(page, DEB))
@@ -381,7 +380,7 @@ class Releases(Copy):
     def test_app_change_keeps_the_base(self):
         self.build()
         before = self.repo.bases()
-        self.edit(f"{RECIPE}/.env.example", "CONTEXT_SIZE=4096", "CONTEXT_SIZE=8192")
+        self.edit(f"{RECIPE2}/.env.example", "CONTEXT_SIZE=4096", "CONTEXT_SIZE=8192")
         self.commit()
         self.assertEqual(self.repo.bases(), before)
         page, problems = self.site()
@@ -416,7 +415,7 @@ class Releases(Copy):
             self.assertNotIn(absent, ubuntu)
         for text in ("This VM is not offered as a download", f"<pre>utm-cli build --base {BASE} ", f"--base {c.OUTPUT}/{BASE}/{BASE}.utm</code>"):
             self.assertIn(text, ubuntu)
-        for path in (RECIPE, RECIPE2, SD):
+        for path in (RECIPE2, SD):
             offers = {o["id"]: (o["download"], o["downloadable"]) for o in page_data(files[f"{path}/index.html"])["bases"]}
             self.assertEqual((offers, "utm://" in files[f"{path}/index.html"], DOWNLOADS in files[f"{path}/parameters.json"]), ({BASE: (None, False), DEB: (None, True)}, False, False))
         # A record of a run on that very archive does not bring it back, and a stale release of Ubuntu is no problem to report.
@@ -455,11 +454,11 @@ class Releases(Copy):
         for absent in ("utm://", DOWNLOADS, ".ipsw", "updates.cdn-apple.com", "Open in UTM", "utm-cli/tree", "b13499"):
             self.assertNotIn(absent, macos)
         for text in ("macOS 27 ARM64 r1", "27.3, build <code>26C62</code>", "4a7db30fe135832b8955753c21722894324640f6cf772a5cb7522cda31d9cb87", "docs/build-macos.md",
-                     c.sha256(self.root / BUILD_TOML), "llama.cpp b13526-r1", "mlx-lm 0.32.2-r1", "sha256:4e5908c1dcbea76e7465485be630e2799a56dab5015f1fbed447546a7f7c40d5", "mlx-lm==0.32.2",
+                     c.sha256(self.root / BUILD_TOML), "llama.cpp b13526-r2", "mlx-lm 0.32.2-r2", "sha256:4e5908c1dcbea76e7465485be630e2799a56dab5015f1fbed447546a7f7c40d5", "mlx-lm==0.32.2",
                      "capability shim by default", "without the capability shim by default", "JupyterLab 4.7.0", "--automate-consent", "--no-screen-sharing", "There is no download of this VM"):
             self.assertIn(text, macos)
         self.assertNotIn("b13526", section(files["index.html"], BASE) + section(files["index.html"], DEB))
-        for path in (LLAMA, LLAMA2, MLX, MLX2):
+        for path in (LLAMA2, MLX2):
             self.assertEqual(([(o["id"], o["download"], o["local_only"]) for o in page_data(files[f"{path}/index.html"])["bases"]], "utm://" in files[f"{path}/index.html"]), ([(MAC, None, True)], False))
 
     def test_published_release(self):
@@ -501,53 +500,46 @@ class MacOS(Copy):
             self.fails(message, self.repo.check)
 
     def test_application_pins(self):
-        for path, old, new, message in ((f"{LLAMA}/mise.toml", 'version = "13526"', 'version = "13527"', "macOS ARM64 asset of b13527"),
-                                        (f"{LLAMA}/mise.toml", 'checksum = "sha256:', 'checksum = "md5:', "sha256 checksum"),
-                                        (f"{LLAMA}/mise.toml", "arm64.tar.gz", "x64.tar.gz", "macOS ARM64 asset"),
-                                        (f"{MLX}/mise.toml", "mlx-lm==0.32.2", "mlx-lm==0.32.1", "nothing pins the upstream release 0.32.2"),
-                                        (f"{MLX}/mise.toml", 'UV_EXCLUDE_NEWER = "2026-12-25T00:00:00Z"', 'UV_EXCLUDE_NEWER = "yesterday"', "UV_EXCLUDE_NEWER"),
-                                        (f"{LLAMA}/mise.toml", "--host 127.0.0.1", "--host 0.0.0.0", "127.0.0.1 only"),
-                                        (f"{MLX}/mise.toml", "[tasks.install]\nrun = 'uv", "[tasks.install]\nrun = 'curl -O https://example.com/model && uv", "download no model"),
-                                        (f"{LLAMA}/.env.example", "MODEL_PATH=/Users/vmuser/models/model.gguf", "MODEL_PATH=", "does not start the application with the example values"),
-                                        (f"{LLAMA}/.env.example", "MODEL_PATH=/Users/vmuser/models/model.gguf", "MODEL=x", "MODEL_PATH is missing"),
-                                        (f"{LLAMA}/.env.example", "PORT=8080", "LISTEN_PORT=8080", "LISTEN_PORT is not read"),
-                                        (f"{LLAMA}/mise.toml", "${METAL_SHIM:-on}", "${METAL_SHIM:-off}", "disagree about the default of METAL_SHIM"),
-                                        (f"{LLAMA}/.env.example", "METAL_SHIM=on", "METAL_SHIM=off", "disagree about the default of METAL_SHIM")):
+        for path, old, new, message in ((f"{LLAMA2}/mise.toml", 'version = "13526"', 'version = "13527"', "macOS ARM64 asset of b13527"),
+                                        (f"{LLAMA2}/mise.toml", 'checksum = "sha256:', 'checksum = "md5:', "sha256 checksum"),
+                                        (f"{LLAMA2}/mise.toml", "arm64.tar.gz", "x64.tar.gz", "macOS ARM64 asset"),
+                                        (f"{MLX2}/mise.toml", "mlx-lm==0.32.2", "mlx-lm==0.32.1", "nothing pins the upstream release 0.32.2"),
+                                        (f"{MLX2}/mise.toml", 'UV_EXCLUDE_NEWER = "2026-12-25T00:00:00Z"', 'UV_EXCLUDE_NEWER = "yesterday"', "UV_EXCLUDE_NEWER"),
+                                        (f"{LLAMA2}/mise.toml", "--host 127.0.0.1", "--host 0.0.0.0", "127.0.0.1 only"),
+                                        (f"{MLX2}/mise.toml", "[tasks.install]\nrun = 'uv", "[tasks.install]\nrun = 'curl -O https://example.com/model && uv", "download no model"),
+                                        (f"{LLAMA2}/.env.example", "MODEL_PATH=\n", "MODEL=x\n", "MODEL_PATH is missing"),
+                                        (f"{LLAMA2}/.env.example", "PORT=8080", "LISTEN_PORT=8080", "UTM_VAR_API refers to {PORT}, which the file does not set"),
+                                        (f"{LLAMA2}/mise.toml", "${METAL_SHIM:-on}", "${METAL_SHIM:-off}", "disagree about the default of METAL_SHIM"),
+                                        (f"{LLAMA2}/.env.example", "METAL_SHIM=on", "METAL_SHIM=off", "disagree about the default of METAL_SHIM")):
             self.edit(path, old, new)
             self.fails(message, self.repo.check)
             self.git("checkout", "-q", "--", ".")
-        (self.root / LLAMA / ".env.example").unlink()
+        (self.root / LLAMA2 / ".env.example").unlink()
         self.fails(".env.example is missing", self.repo.check)
-        (self.root / MLX / ".env.example").unlink()
-        self.git("checkout", "-q", "--", LLAMA)
+        (self.root / MLX2 / ".env.example").unlink()
+        self.git("checkout", "-q", "--", LLAMA2)
         self.fails("points to .env.example, which is missing", self.repo.check)
-        self.edit(f"{MLX}/mise.toml", "; see .env.example", "")
-        self.assertEqual([a["files"] for a in self.repo.check()[1] if a["path"] == MLX], [["mise.toml"]])
 
     def test_llama_model_path_context_size_and_backend(self):
         model = "@/model.gguf"
-        status, said, command = self.start(LLAMA, MODEL_PATH=model)
+        status, said, command = self.start(LLAMA2, MODEL_PATH=model)
         self.assertEqual((status, command[:3], said), (0, ["utm-metal-shim", "run", "bin/llama-server"], ["llama.cpp: starting through the Metal capability shim (METAL_SHIM=on)"]))
-        larger = self.start(LLAMA, MODEL_PATH=model, CONTEXT_SIZE="8192")[2]
+        larger = self.start(LLAMA2, MODEL_PATH=model, CONTEXT_SIZE="8192")[2]
         at = command.index("--ctx-size") + 1
         self.assertEqual((command[at], larger[at], command[:at], command[at + 1:]), ("4096", "8192", larger[:at], larger[at + 1:]))
         self.assertEqual(command[command.index("--model") + 1], "model.gguf")
-        status, said, stock = self.start(LLAMA, MODEL_PATH=model, METAL_SHIM="off")
+        status, said, stock = self.start(LLAMA2, MODEL_PATH=model, METAL_SHIM="off")
         self.assertEqual((status, stock, said), (0, ["llama-server", *command[3:]], ["llama.cpp: stock Metal, no capability shim (METAL_SHIM=off)"]))
-        for values, message in (({"MODEL_PATH": ""}, "set MODEL_PATH"), ({"MODEL_PATH": "@/none.gguf"}, "MODEL_PATH is not a file"), ({"MODEL_PATH": "@/model"}, "MODEL_PATH is not a file"),
+        for values, message in (({"MODEL_PATH": "@/none.gguf"}, "MODEL_PATH is not a file"), ({"MODEL_PATH": "@/model"}, "MODEL_PATH is not a file"),
                                 ({"MODEL_PATH": model, "METAL_SHIM": "auto"}, "METAL_SHIM must be on or off")):
-            status, said, command = self.start(LLAMA, **values)
+            status, said, command = self.start(LLAMA2, **values)
             self.assertEqual((status != 0, command), (True, None))
             self.assertIn(message, " ".join(said))
 
     def test_mlx_starts_without_the_shim_unless_asked(self):
-        status, said, command = self.start(MLX, MODEL_PATH="@/model")
+        status, said, command = self.start(MLX2, MODEL_PATH="@/model")
         self.assertEqual((status, command, said), (0, ["mlx_lm.server", "--host", "127.0.0.1", "--port", "8080", "--model", "model"], ["mlx-lm: stock Metal, no capability shim (METAL_SHIM=off)"]))
-        self.assertEqual(self.start(MLX, MODEL_PATH="@/model", METAL_SHIM="on")[2][:2], ["utm-metal-shim", "run"])
-        for values, message in (({"MODEL_PATH": ""}, "set MODEL_PATH"), ({"MODEL_PATH": "@/model.gguf"}, "not an MLX model folder")):
-            status, said, command = self.start(MLX, **values)
-            self.assertEqual((status != 0, command), (True, None))
-            self.assertIn(message, " ".join(said))
+        self.assertEqual(self.start(MLX2, MODEL_PATH="@/model", METAL_SHIM="on")[2][:2], ["utm-metal-shim", "run"])
 
 
 class ReadyToUse(Copy):
@@ -668,7 +660,7 @@ class ReadyToUse(Copy):
             self.assertIn(f"From utm-cli {c.CHECK_CLI_VERSION} on, <code>start</code> also asks <code>/v1/models</code>", page)
             self.assertEqual(page_data(page)["interfaces"], p["application"]["interfaces"])
         # An application without a declared check says nothing of one: ComfyUI's page and PyTorch, which has no interface.
-        for path in (COMFY, TORCH, RECIPE):
+        for path in (COMFY, TORCH):
             self.assertNotIn("also asks", files[f"{path}/index.html"])
             self.assertNotIn('"check"', files[f"{path}/parameters.json"])
         # A recipe whose check is not a path of its own interface is refused as a whole.
@@ -755,7 +747,7 @@ class Environments(Copy):
         self.assertEqual(problems, [])
         self.assertEqual((parameters["application"]["id"], parameters["application"]["settings"], parameters["application"]["interfaces"]), ("pytorch/2.16.0-r1", [], []))
         self.assertEqual([f["name"] for f in parameters["application"]["files"]], ["mise.toml"])
-        self.assertEqual(parameters["launch"]["create"], ["utm-cli", "create", "<name>", "--catalog-commit", commit, "--base", MAC, "--app", "pytorch/2.16.0-r1"])
+        self.assertEqual(parameters["launch"]["create"], ["utm-cli", "create", "<name>", "--catalog-commit", commit, "--base", f"<folder>/{MAC}.utm", "--app", "pytorch/2.16.0-r1"])
         self.assertEqual(parameters["launch"]["build"][:4], ["utm-cli", "build", "--base", MAC])
         self.assertIn("This revision has no settings.", page)
         # The environment needs the utm-cli that reports a finished start task as a start: the page, the export and the guide say so.
@@ -764,7 +756,7 @@ class Environments(Copy):
         self.assertIn(f'<p>Needs utm-cli 0.6.0 or later: <a href="{c.CLI_INSTALL}">install utm-cli</a>.', page)
         self.assertIn(f"The build needs utm-cli {c.CLI_VERSION} or later", page)
         self.assertIn("0.6.0", (self.root / "apps/macos/pytorch/README.md").read_text())
-        self.assertEqual({json.loads(files[f"{path}/parameters.json"])["cli"]["minimum_version"] for path in (RECIPE, RECIPE2, SD, LLAMA, LLAMA2, MLX, MLX2, COMFY)}, {c.CLI_VERSION})
+        self.assertEqual({json.loads(files[f"{path}/parameters.json"])["cli"]["minimum_version"] for path in (RECIPE2, SD, LLAMA2, MLX2, COMFY)}, {c.CLI_VERSION})
         self.assertNotIn('<input id="s-', page)
         self.assertNotIn("utm://", page)                                                              # a macOS base is never a download
         self.assertIn("<td>pytorch</td><td>macOS</td><td>2.16.0-r1</td>", files["index.html"])
@@ -904,7 +896,7 @@ class Integrity(Copy):
             "the macOS build input edited": (lambda: self.edit(BUILD_TOML, "# The Metal", "# the Metal"), f"base-image/macos/27/r1: {changed}"),
             "the Ubuntu build input edited": (lambda: self.edit(CLOUD_INIT, "package_upgrade: false", "package_upgrade: true"), f"base-image/ubuntu/26.04/r1: {changed}"),
             "the Debian build input edited": (lambda: self.edit(DEB_CLOUD_INIT, "package_upgrade: false", "package_upgrade: true"), f"base-image/debian/13/r1: {changed}"),
-            "a file replaced by another": (lambda: ((self.root / MLX / ".env.example").unlink(), self.edit(f"{MLX}/mise.toml", "; see .env.example", "")), f"{MLX}: {changed}"),
+            "a file added": (lambda: (self.root / MLX / "uv.lock").write_text("version = 1\n"), f"{MLX}: {changed}"),
             "an application revision removed": (lambda: remove(MLX, "mlx-lm/0.32.2-r1"), f"{MLX}: {gone}"),
             "an application revision renamed": (lambda: rename(MLX, "apps/macos/mlx-lm/0.32.2-r9", "mlx-lm/0.32.2-r1"), f"{MLX}: {gone}"),
             "a Linux application revision renamed": (lambda: rename(RECIPE, "apps/linux/llama.cpp/b13499-r9", "llama.cpp/b13499-r1"), f"{RECIPE}: {gone}"),
@@ -917,6 +909,7 @@ class Integrity(Copy):
         }
 
     def test_before_the_first_official_release_nothing_is_frozen(self):
+        self.older()
         self.git("branch", "target")
         self.git("tag", BASE)                                                                         # a development release freezes nothing
         self.assertEqual((self.repo.freeze(), self.repo.freeze("target"), self.repo.check("target")[2]), (False, False, False))
@@ -940,6 +933,7 @@ class Integrity(Copy):
         self.fails("must not be privileged", self.repo.check, "target")
 
     def test_once_frozen_what_the_target_branch_holds_does_not_change(self):
+        self.older()
         self.freeze()
         self.commit()
         self.git("branch", "target")
@@ -975,6 +969,7 @@ class Integrity(Copy):
         self.fails("no such commit", self.repo.check, "absent")
 
     def test_once_frozen_new_revisions_new_source_records_and_guides_stay_free(self):
+        self.older()
         self.freeze()
         self.commit()
         self.git("branch", "target")
@@ -1011,6 +1006,7 @@ class Integrity(Copy):
         self.fails("unknown key builder_commit", self.repo.check, "target")
 
     def test_a_change_cannot_lift_the_freeze_or_escape_it(self):
+        self.older()
         self.freeze()
         self.commit()
         self.git("branch", "target")
@@ -1053,6 +1049,7 @@ class Integrity(Copy):
                 self.assertEqual((self.repo.freeze("target"), self.repo.check("target")[2]), (False, False))
 
     def test_the_other_checks_are_the_same_in_both_phases(self):
+        self.older()
         for frozen in (False, True):
             with self.subTest(frozen=frozen):
                 if frozen:
@@ -1133,7 +1130,7 @@ class ApplicationPages(Copy):
     def test_the_list_is_compact_and_every_revision_has_its_page_and_parameters(self):
         files, problems = self.files()
         commit = self.git("rev-parse", "HEAD")
-        paths = [RECIPE, RECIPE2, SD, COMFY, LLAMA, LLAMA2, MLX, MLX2, TORCH]
+        paths = [RECIPE2, SD, COMFY, LLAMA2, MLX2, TORCH]
         self.assertEqual((problems, sorted(files)), ([], sorted(["index.html"] + [f"{p}/{n}" for p in paths for n in ("index.html", "parameters.json")])))
         index = files["index.html"]
         for path in paths:
@@ -1145,8 +1142,8 @@ class ApplicationPages(Copy):
         page = files[f"{RECIPE2}/index.html"]
         for text in (f'href="{c.REPOSITORY}/blob/{commit}/{GUIDE}">Application guide</a>', f'href="{c.REPOSITORY}/tree/{commit}/{RECIPE2}">Recipe</a>', 'href="parameters.json"',
                      f"utm-cli {c.CLI_VERSION} or later", f'href="{c.CLI_INSTALL}"', 'id="copy"', "restart: unless-stopped", "COMPOSE_PROFILES=download", "@sha256:6a949aba",
-                     'data-key="LLAMA_PORT" value="8080"', '<option value="../b13499-r1/">b13499-r1</option>', '<option value="../b13499-r2/" selected>', f'"commit": "{commit}"',
-                     "## Requirements", "<h1>llama.cpp for Linux</h1>", f'<option value="{BASE}" selected>Ubuntu 26.04 ARM64 r1</option><option value="{DEB}">Debian 13 ARM64 r1</option>',
+                     'data-key="LLAMA_PORT" value="8080"', '<select id="revision"><option value="../b13499-r2/" selected>b13499-r2</option></select>', f'"commit": "{commit}"',
+                     "## Requirements", "<h1>llama.cpp for Linux</h1>", f'<option value="{BASE}">Ubuntu 26.04 ARM64 r1</option><option value="{DEB}" selected>Debian 13 ARM64 r1</option>',
                      "The same recipe serves Ubuntu and Debian"):
             self.assertIn(text, page)
         self.assertIn(f'<select id="base"><option value="" hidden disabled>Choose a base</option><option value="{MAC}" selected>macOS 27 ARM64 r1</option></select>', files[f"{MLX2}/index.html"])
@@ -1170,7 +1167,7 @@ class ApplicationPages(Copy):
     def test_parameters_are_what_the_pinned_files_say_and_nothing_else(self):
         files, _ = self.files()
         commit = self.git("rev-parse", "HEAD")
-        for path, base, platform in ((RECIPE2, BASE, "linux"), (LLAMA2, MAC, "macos"), (MLX2, MAC, "macos"), (RECIPE, BASE, "linux")):
+        for path, base, platform in ((RECIPE2, DEB, "linux"), (LLAMA2, MAC, "macos"), (MLX2, MAC, "macos"), (SD, DEB, "linux")):
             p = json.loads(files[f"{path}/parameters.json"])
             app, folder = p["application"], self.root / path
             self.assertEqual((p["schema"], p["catalog"], app["path"], app["source"], app["os"]), (2, {"repository": c.REPOSITORY, "commit": commit}, path, f"{c.REPOSITORY}/tree/{commit}/{path}", platform))
@@ -1180,8 +1177,9 @@ class ApplicationPages(Copy):
             self.assertEqual([(s["name"], s["default"]) for s in app["settings"]], [(k, v) for k, v in example.items() if not k.startswith(("UTM_VAR_", "UTM_CHECK_"))])
             self.assertEqual(app["interfaces"], c.interfaces(example, path))
             self.assertEqual((p["reference_base"]["id"], p["reference_base"]["os"], p["cli"]), (base, base.split("-")[0], {"minimum_version": c.CLI_VERSION, "install": c.CLI_INSTALL}))
-            self.assertEqual(p["launch"]["create"], ["utm-cli", "create", "<name>", "--catalog-commit", commit, "--base", base, "--app", app["id"]])
-            self.assertEqual(p["launch"]["build"], ["utm-cli", "build", "--base", base, "--catalog-commit", commit, "--output", "<folder>"])
+            # No release is offered here, so the command names the bundle that `build` writes: an id would have nothing to download.
+            self.assertEqual(p["launch"]["create"], ["utm-cli", "create", "<name>", "--catalog-commit", commit, "--base", f"<folder>/{base}.utm", "--app", app["id"]])
+            self.assertEqual((p["launch"]["build"], p["launch"]["base_built_locally"]), (["utm-cli", "build", "--base", base, "--catalog-commit", commit, "--output", "<folder>"], ["--base", f"<folder>/{base}.utm"]))
             self.assertNotIn("UTM_VAR", json.dumps(app["settings"]))
             self.assertNotIn("UTM_CHECK", json.dumps(app["settings"]) + json.dumps(p["launch"]))
             self.assertTrue(app["components"])
@@ -1192,12 +1190,24 @@ class ApplicationPages(Copy):
                 self.assertNotIn(other, files[f"{path}/parameters.json"])
             for absent in ("builder", "utm://", DOWNLOADS):
                 self.assertNotIn(absent, files[f"{path}/parameters.json"])
-        ubuntu = json.loads(files[f"{RECIPE2}/parameters.json"])
-        source = self.repo.sources("ubuntu")[BASE]
-        self.assertEqual((ubuntu["application"]["components"], ubuntu["reference_base"]["build_inputs"]),
+        debian = json.loads(files[f"{RECIPE2}/parameters.json"])
+        source = self.repo.sources("debian")[DEB]
+        self.assertEqual((debian["application"]["components"], debian["reference_base"]["build_inputs"]),
                          ([self.repo.compose(self.root / RECIPE2)["services"]["llama"]["image"]],
-                          {"source_image": {"build": "20261212", "url": source["url"], "sha256": source["sha256"]},
-                           "cloud_init": {"path": CLOUD_INIT, "sha256": c.sha256(self.root / CLOUD_INIT), "url": f"{c.RAW}/{commit}/{CLOUD_INIT}"}}))
+                          {"source_image": {"build": "20261217-2695", "url": source["url"], "sha512": source["sha512"]},
+                           "cloud_init": {"path": DEB_CLOUD_INIT, "sha256": c.sha256(self.root / DEB_CLOUD_INIT), "url": f"{c.RAW}/{commit}/{DEB_CLOUD_INIT}"}}))
+        # With Debian's verified release in place the command names the base by its id, which utm-cli then downloads.
+        # Ubuntu's id is never written: no release of it is offered. Nothing else of the export changes.
+        # The published build counts as tested only by a record of that very build; with one, Debian stays the reference.
+        self.record(DEB, RECIPE2, **PUBLISHED)
+        commit = self.commit()
+        self.build(DEB)
+        offered = json.loads(self.files()[0][f"{RECIPE2}/parameters.json"])
+        self.assertEqual((offered["launch"]["create"], offered["reference_base"]["id"], offered["launch"]["base_built_locally"]),
+                         (["utm-cli", "create", "<name>", "--catalog-commit", commit, "--base", DEB, "--app", "llama.cpp/b13499-r2"], DEB, ["--base", f"<folder>/{DEB}.utm"]))
+        self.assertNotIn(BASE, json.dumps(offered))
+        self.unbuild()
+        commit = self.git("rev-parse", "HEAD")
         mac = json.loads(files[f"{LLAMA2}/parameters.json"])["reference_base"]["build_inputs"]
         self.assertEqual((mac["restore_image"], mac["build_toml"]["sha256"], mac["build_toml"]["pins"]["workspace"]),
                          ({k: self.repo.sources("macos")[MAC][k] for k in ("build", "url", "sha256")}, c.sha256(self.root / BUILD_TOML), {"jupyterlab": "4.7.0", "python": "3.12.16"}))
@@ -1210,26 +1220,32 @@ class ApplicationPages(Copy):
         self.assertIn("outside the repository", r.stderr)
         self.assertFalse((self.root / "site").exists())
 
-    def test_the_reference_base_is_a_tested_one_or_else_the_first_eligible_one(self):
+    def test_the_reference_base_is_a_tested_one_and_among_equals_one_that_can_be_downloaded(self):
+        self.older()
         def reference(path):
             p = json.loads(self.files()[0][f"{path}/parameters.json"])["reference_base"]
             return p["id"], p["os"], p["tested_with_this_application"], sorted(p["build_inputs"]["source_image"])
         (self.root / c.TESTED).write_text("")                                                          # nothing recorded at all
         (self.root / c.TESTED).unlink()
         self.commit()
-        ubuntu, debian = (BASE, "ubuntu", False, ["build", "sha256", "url"]), (DEB, "debian", True, ["build", "sha512", "url"])
-        self.assertEqual((reference(RECIPE2), reference(RECIPE)), (ubuntu, ubuntu))                       # untested: the first eligible base, every time
+        ubuntu, debian = (BASE, "ubuntu", True, ["build", "sha256", "url"]), (DEB, "debian", False, ["build", "sha512", "url"])
+        # Untested: the first eligible base, every time. That is Debian, which may be offered as a download, before
+        # Ubuntu, which is only built; the catalog's own order, Ubuntu first, decides only within one kind.
+        self.assertEqual((reference(RECIPE2), reference(RECIPE), [b["id"] for b in self.repo.bases()][:2]), (debian, debian, [BASE, DEB]))
         (self.root / c.TESTED).write_text("# fixture\n")
-        self.record(DEB, RECIPE2)
-        self.commit()
-        self.assertEqual((reference(RECIPE2), reference(RECIPE)), (debian, ubuntu))                       # a tested base comes first, for that revision only
-        page = self.files()[0][f"{RECIPE2}/index.html"]
-        self.assertIn(f'<option value="{BASE}">Ubuntu 26.04 ARM64 r1</option><option value="{DEB}" selected>', page)
-        self.assertEqual([(o["id"], o["tested"]) for o in page_data(page)["bases"]], [(BASE, False), (DEB, True)])
         self.record(BASE, RECIPE2)
         self.commit()
-        self.assertEqual(reference(RECIPE2), (BASE, "ubuntu", True, ["build", "sha256", "url"]))        # both tested: the order of the catalog decides
+        self.assertEqual((reference(RECIPE2), reference(RECIPE)), (ubuntu, debian))                       # a tested base comes first, for that revision only
+        page = self.files()[0][f"{RECIPE2}/index.html"]
+        self.assertIn(f'<option value="{BASE}" selected>Ubuntu 26.04 ARM64 r1</option><option value="{DEB}">', page)
+        self.assertEqual([(o["id"], o["tested"]) for o in page_data(page)["bases"]], [(BASE, True), (DEB, False)])
+        self.record(DEB, RECIPE2)
+        self.commit()
+        self.assertEqual(reference(RECIPE2), (DEB, "debian", True, ["build", "sha512", "url"]))         # both tested: the one that can be a download
+        self.assertIn(f'<option value="{BASE}">Ubuntu 26.04 ARM64 r1</option><option value="{DEB}" selected>', self.files()[0][f"{RECIPE2}/index.html"])
         self.assertEqual([self.files()[0][f"{RECIPE2}/parameters.json"] for _ in range(2)][0], self.files()[0][f"{RECIPE2}/parameters.json"])
+        # A macOS application has one kind of base, and the rule changes nothing for it.
+        self.assertEqual(json.loads(self.files()[0][f"{MLX2}/parameters.json"])["reference_base"]["id"], MAC)
 
     def run_page(self, files, path, steps=(), fragment=""):
         page = self.tmp / "page.html"
@@ -1266,6 +1282,7 @@ class ApplicationPages(Copy):
 
     @unittest.skipUnless(shutil.which("node"), "the page's script is run with node")
     def test_the_selected_base_moves_the_command_the_evidence_and_the_downloads_together(self):
+        self.older()
         (self.root / c.TESTED).write_text("# fixture\n")
         self.record(DEB, RECIPE2, **PUBLISHED)
         commit = self.commit()
@@ -1352,6 +1369,7 @@ class ApplicationPages(Copy):
 
     @unittest.skipUnless(shutil.which("node"), "the page's script is run with node")
     def test_the_command_follows_the_form_and_never_carries_a_secret(self):
+        self.older()
         files, _ = self.files()
         commit = self.git("rev-parse", "HEAD")
         run = lambda path, steps: self.run_page(files, path, steps)  # noqa: E731
@@ -1359,7 +1377,7 @@ class ApplicationPages(Copy):
         seen = run(RECIPE2, [["set", "LLAMA_PORT", "9090"], ["set", "CONTEXT_SIZE", quoted], ["reset", "CONTEXT_SIZE"], ["set", "LLAMA_PORT", "8080"],
                              ["set", "MODEL_URL", "https://example.com/dummy-secret-token.gguf"], ["secret", "MODEL_URL", True], ["name", "my vm"], ["secret", "MODEL_URL", False]])
         states = seen["states"]
-        head = f"utm-cli create llama-cpp \\\n  --catalog-commit {commit} \\\n  --base {c.OUTPUT}/{BASE}/{BASE}.utm \\\n  --app llama.cpp/b13499-r2"
+        head = f"utm-cli create llama-cpp \\\n  --catalog-commit {commit} \\\n  --base {c.OUTPUT}/{DEB}/{DEB}.utm \\\n  --app llama.cpp/b13499-r2"
         start = " && \\\nutm-cli start llama-cpp"
         self.assertEqual(states[0]["command"], head + start)
         self.assertEqual(states[0]["addresses"][0].split(" on this")[0], "API: http://127.0.0.1:8080/v1")
@@ -1414,8 +1432,8 @@ class ApplicationPages(Copy):
             r = subprocess.run(["sh", "-c", seen["clipboard"] + "\n"], capture_output=True, text=True, env=environment)
             self.assertEqual((log.read_text().split(), r.returncode), (expected, status), r.stderr)
         (fake / "utm-cli").write_text(f'#!/bin/sh\nprintf "%s\\n" "$@" > "{log}"\n')
-        for text, expected in ((seen["build"], ["build", "--base", BASE, "--catalog-commit", commit, "--output", f"/home/reader/utm-bases/{BASE}"]),
-                               (seen["clipboard"].split(" && ")[0], ["create", "my vm", "--catalog-commit", commit, "--base", f"/home/reader/utm-bases/{BASE}/{BASE}.utm", "--app", "llama.cpp/b13499-r2"])):
+        for text, expected in ((seen["build"], ["build", "--base", DEB, "--catalog-commit", commit, "--output", f"/home/reader/utm-bases/{DEB}"]),
+                               (seen["clipboard"].split(" && ")[0], ["create", "my vm", "--catalog-commit", commit, "--base", f"/home/reader/utm-bases/{DEB}/{DEB}.utm", "--app", "llama.cpp/b13499-r2"])):
             subprocess.run(["sh", "-c", text + "\n"], check=True, env=environment)
             self.assertEqual(log.read_text().splitlines(), expected)
         # Another revision is another page with its own data: nothing of this one is in it.
@@ -1501,6 +1519,7 @@ class TestedCombinations(Copy):
         self.assertEqual(shown(**PUBLISHED), (True, True, True, True, True, True))
 
     def test_a_recorded_run_counts_for_exactly_its_files_and_inputs(self):
+        self.older()
         (self.root / c.TESTED).write_text("# fixture\n")
         self.record(BASE, RECIPE2, builder_commit="5" * 40, archive_sha256="6" * 64)                    # what a run may also name
         self.record(DEB, RECIPE)

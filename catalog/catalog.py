@@ -896,9 +896,10 @@ class Repo:
 
     def reference_base(self, app, bases, current, releases=None):
         """The one base an application revision is shown with by default: the first eligible base with a record of a
-        run of exactly these files on exactly its inputs, or else the first eligible base. The order of the catalog
-        decides, so the answer is the same on every run."""
-        mine = eligible(app, bases)
+        run of exactly these files on exactly its inputs, or else the first eligible base. A base whose system may
+        be offered as a download comes before one that is only built, so a reader lands where a download can be;
+        within each kind the order of the catalog decides. The answer is the same on every run."""
+        mine = sorted(eligible(app, bases), key=lambda b: b["os"] not in DOWNLOADS)
         need(mine, f"{app['path']}: no base of this catalog runs a {PLATFORMS[app['os']]['title']} application")
         for base in mine:
             if recorded(current, base, app, (releases or {}).get(base["id"])):
@@ -918,7 +919,11 @@ class Repo:
         else:
             inputs = {"restore_image": image, "build_toml": {**document, "pins": base["pins"]}}
         guide = f"apps/{app['os']}/{app['name']}/README.md"
-        create = ["utm-cli", "create", "<name>", "--catalog-commit", commit, "--base", base["id"], "--app", identifier(app)]
+        # The command names what exists: the base by its id only while its verified release is offered, which
+        # utm-cli then downloads; otherwise the bundle of the base the reader builds with `launch.build`.
+        local = ["--base", f"<folder>/{base['id']}.utm"]
+        offered = bool((releases or {}).get(base["id"]))
+        create = ["utm-cli", "create", "<name>", "--catalog-commit", commit, *(["--base", base["id"]] if offered else local), "--app", identifier(app)]
         return {
             "schema": 2,
             "catalog": {"repository": REPOSITORY, "commit": commit},
@@ -935,7 +940,7 @@ class Repo:
             "cli": {"minimum_version": app.get("cli", CLI_VERSION), "install": CLI_INSTALL},
             "launch": {"create": create, "start": ["utm-cli", "start", "<name>"], "override": ["--env", "KEY=VALUE"],
                        "build": ["utm-cli", "build", "--base", base["id"], "--catalog-commit", commit, "--output", "<folder>"],
-                       "base_built_locally": ["--base", f"<folder>/{base['id']}.utm"]},
+                       "base_built_locally": local},
         }
 
     def offers(self, app, bases, commit, current, releases):

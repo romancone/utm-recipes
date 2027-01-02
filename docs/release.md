@@ -92,6 +92,10 @@ To check a downloaded archive in UTM without any private file, give the verifier
 utm-cli verify linux --archive "$OUT/downloaded/$TAG-utm.zip" --manifest "$OUT/downloaded/$TAG.manifest.json"
 ```
 
+## Sources and notices
+
+A released image passes other people's software on, so every release has one page in [docs/sources](sources/), named like the tag, and its release notes link to that page at the tagged commit. The page lists every package of the image with its exact version, as the build report recorded it, with a link to its source on [Debian Snapshot](https://snapshot.debian.org/), the licenses, and the statement that the image is not an official Debian image. Write it from the build report of the very build that is released, and merge it before the tag is made. The release holds the two files and nothing else: no source archive and no third file.
+
 ## 5. Check the public release
 
 Signed out of GitHub, on the Mac that built the image, test Download, Open in UTM and Build yourself from the [README](../README.md). Use only published files, one VM at a time. On Debian test all three ways. On Ubuntu test Build yourself, and confirm that the catalog shows neither Download nor Open in UTM for it.

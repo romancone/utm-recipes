@@ -7,7 +7,6 @@ It is the unmodified macOS ARM64 binary of the llama.cpp release, installed by m
 | Revision | Model | Starts with the defaults |
 | --- | --- | --- |
 | `b13526-r2` | llama.cpp downloads a default model on first start; your own GGUF file is an option | Yes |
-| `b13526-r1` | your own GGUF file, copied into the VM | No, `MODEL_PATH` must name your file |
 
 The pages of the [catalog](https://romancone.github.io/utm-recipes/) show each revision in full and write the command for it. The macOS base is built on your own Mac: see [Build the macOS image](../../../docs/build-macos.md).
 
@@ -26,7 +25,7 @@ In a VM, stock Metal reports a GPU family that llama.cpp does not accept. The ba
 
 **`b13526-r2`, default.** `MODEL_URL` is the HTTPS address of one GGUF file. llama.cpp downloads it on first start into its cache in the VM (`~/Library/Caches/llama.cpp`) and reads it from there afterwards. The default is Qwen3.5-2B, quantised to Q4_K_M, published under Apache-2.0, pinned to one commit of its repository. To use another model, set `MODEL_URL` to another GGUF file. The cache is on the VM's disk: a new VM downloads the model again.
 
-**Your own file.** Set `MODEL_PATH` to a GGUF file in the VM, in `b13526-r2` or `b13526-r1`; nothing is downloaded then.
+**Your own file.** Set `MODEL_PATH` to a GGUF file in the VM; nothing is downloaded then.
 
 ```sh
 utm-cli ssh llama 'mkdir -p ~/models'
@@ -81,7 +80,7 @@ API        http://127.0.0.1:8080/v1  verified: answers (HTTP 200 at the recipe's
 WEB_UI     http://127.0.0.1:8080/  verified: answers (HTTP 200 at /)
 ```
 
-`verified` means a request succeeded that succeeds only on a working interface. `/v1` is the base address for clients, and the server answers 404 to a plain request there whether or not a model is loaded, so revision `b13526-r2` declares the request that shows the API works: `UTM_CHECK_API=/models` in its `.env.example`. The `r1` revision declares no interface and no check: utm-cli forwards and checks nothing for it. utm-cli 0.7.0 or later asks `/v1/models` at `start`, `status`, `restart` and `replace`, with nothing for you to type, and the address for clients stays `/v1`. An earlier utm-cli runs the same recipe without that check and reports the API as `reachable: not verified`. `utm-cli replace` therefore needs 0.7.0 or later for this recipe.
+`verified` means a request succeeded that succeeds only on a working interface. `/v1` is the base address for clients, and the server answers 404 to a plain request there whether or not a model is loaded, so revision `b13526-r2` declares the request that shows the API works: `UTM_CHECK_API=/models` in its `.env.example`. utm-cli 0.7.0 or later asks `/v1/models` at `start`, `status`, `restart` and `replace`, with nothing for you to type, and the address for clients stays `/v1`. An earlier utm-cli runs the same recipe without that check and reports the API as `reachable: not verified`. `utm-cli replace` therefore needs 0.7.0 or later for this recipe.
 
 `/v1/models` answers 200 once the server serves. `utm-cli replace` keeps a new VM only when every interface is verified. A request that returns text, as below, is still the only proof that the model answers; utm-cli never sends one as a check.
 
@@ -96,26 +95,21 @@ The answer is JSON with the text in `choices[0].message.content` and the token c
 
 ## By hand, without `create --app`
 
-For a VM made with `utm-cli copy create`, as in [Build the macOS image](../../../docs/build-macos.md), with your own model and revision `b13526-r1`.
+For a VM made without an application: `utm-cli create my-mac --base <your macOS base>` and `utm-cli start my-mac`, as in [Build the macOS image](../../../docs/build-macos.md).
 
-Copy the recipe and your model into the VM. `copy list` shows the VM's address in its last column; the VM's key is in `~/utm-data/instances/my-mac`:
-
-```bash
-vm=$(utm-cli/.build/release/utm-cli copy list | awk -F'\t' '$1 == "my-mac" {print $5}')
-to_vm() { scp -r -i ~/utm-data/instances/my-mac/key -o IdentitiesOnly=yes -o UserKnownHostsFile=~/utm-data/instances/my-mac/known_hosts "$@"; }
-utm-cli/.build/release/utm-cli copy ssh my-mac 'mkdir -p ~/models'
-to_vm utm-recipes/apps/macos/llama.cpp/b13526-r1 "vmuser@${vm}:llama.cpp"
-to_vm ~/Downloads/model.gguf "vmuser@${vm}:models/"
-```
-
-In the VM (`utm-cli copy ssh my-mac`), write your settings and select the application:
+In the VM (`utm-cli ssh my-mac`), fetch the recipe, write your settings and select the application:
 
 ```bash
-cp ~/llama.cpp/.env.example ~/llama.cpp.env
-nano ~/llama.cpp.env        # set MODEL_PATH; change only the lines you need
+mkdir -p ~/llama.cpp && cd ~/llama.cpp
+R=https://raw.githubusercontent.com/romancone/utm-recipes/main/apps/macos/llama.cpp/b13526-r2
+curl -fsSL "$R/mise.toml" -o mise.toml
+curl -fsSL "$R/.env.example" -o .env.example
+cp .env.example ~/llama.cpp.env
 utm-app-select ~/llama.cpp --env-file ~/llama.cpp.env
 tail -f ~/Library/Logs/utm-base-app.log
 ```
+
+With the defaults the application downloads the default model. To use a GGUF file of your own, copy it into the VM (`utm-cli put my-mac ~/Downloads/model.gguf models/model.gguf` after `mkdir -p ~/models` in the VM) and set `MODEL_PATH` in that file. Change only the lines you need.
 
 `utm-app-select` installs the pinned application, starts it and starts it again at every login of the VM. To change a setting, edit that line of your file and run `utm-app-select` again; the other values stay as they are. Then, in the VM:
 
@@ -126,7 +120,7 @@ curl -s http://127.0.0.1:8080/v1/chat/completions -H 'Content-Type: application/
 
 Only one application runs in a VM at a time.
 
-The checks under "Check that it works" apply to this VM too: run the `curl` request and the `grep` in the VM itself, through `utm-cli copy ssh my-mac`, where the examples say `utm-cli ssh llama`. This VM has no forward to the Mac; restart it with `utm-cli copy stop my-mac` and `utm-cli copy start my-mac`.
+The checks under "Check that it works" apply to this VM too: run the `curl` request and the `grep` in the VM itself, through `utm-cli ssh my-mac`, where the examples say `utm-cli ssh llama`. This VM has no forward to the Mac; restart it with `utm-cli restart my-mac`.
 
 ## Notebooks
 
